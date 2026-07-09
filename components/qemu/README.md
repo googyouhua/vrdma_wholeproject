@@ -1,15 +1,13 @@
 # QEMU / vhost-user-rdma
 
-## 目标
+This directory mirrors the QEMU device-model slice for `vhost-user-rdma`.
 
-这一部分对应 QEMU 里的 `vhost-user-rdma` 设备模型和 PCI wrapper。
-
-## 参考工作区
+## Reference tree
 
 - QEMU tree: `${QEMU_TREE}`
 - Patch series: `qemu-8.2.0-vhost-user-rdma-v1`
 
-## 主要代码入口
+## Main files
 
 - `include/standard-headers/rdma/virtio_rdma.h`
 - `include/standard-headers/linux/virtio_ids.h`
@@ -17,13 +15,12 @@
 - `hw/virtio/vhost-user-rdma-pci.c`
 - `hw/virtio/virtio.c`
 
-## 当前系列状态
+## Status
 
-- 6 个 patch。
-- 已经拆出独立 patch 文件。
-- `mbox` 和单文件 patch 并存，方便 `git am` 和 review。
+- 6 patches are split into standalone files.
+- Mailbox and patch-file forms are both available for `git am` and review.
 
-## 建议测试
+## Build
 
 ```bash
 export QEMU_TREE=/path/to/qemu-8.2.0
@@ -33,8 +30,8 @@ meson setup build
 ninja -C build
 ```
 
-如果只想先看功能点：
+Useful checks:
 
-- 设备名是否能解析成 `virtio-rdma`
-- `vhost-user-rdma-pci` 是否能挂到 virtio-pci
-- config space 是否与 kernel / rdma-core 对齐
+- device name resolves to `virtio-rdma`
+- `vhost-user-rdma-pci` attaches to virtio-pci
+- config space matches the kernel and rdma-core sides

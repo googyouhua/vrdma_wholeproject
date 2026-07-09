@@ -1,20 +1,18 @@
 # Kernel / virtio-rdma
 
-## 目标
+This directory mirrors the guest-side Linux `virtio-rdma` driver slice.
 
-这一部分对应 guest 侧 Linux `virtio-rdma` 驱动，是 vRDMA 四件套里的 kernel 组件。
-
-## 参考工作区
+## Reference tree
 
 - Kernel tree: `${KERNEL_TREE}`
 - Patch series: `kernel-linux-6.16.8-vrdma-upstream-clean`
 
-## 上游基线
+## Upstream baseline
 
 - Kernel release: `v6.16.8`
-- 目标：尽量靠近上游提交格式和子系统习惯
+- Goal: stay close to upstream submission style and subsystem expectations
 
-## 主要代码入口
+## Main files
 
 - `drivers/infiniband/hw/virtio/vrdma_main.c`
 - `drivers/infiniband/hw/virtio/vrdma_dev.c`
@@ -23,13 +21,12 @@
 - `drivers/infiniband/hw/virtio/vrdma_netdev.c`
 - `include/uapi/linux/virtio_ids.h`
 
-## 当前系列状态
+## Status
 
-- 10 个 patch，已经拆好。
-- 采用上游风格的 commit log。
-- `vrdma_selftest` 已经从正式提交思路里移开，不作为主线内容。
+- 10 patches are split and ready for clean-tree application.
+- Commit logs follow upstream-style formatting.
 
-## 建议测试
+## Build
 
 ```bash
 export KERNEL_TREE=/path/to/linux-6.16.8
@@ -38,8 +35,8 @@ git am /path/to/kernel-linux-6.16.8-vrdma-upstream-clean/000*.patch
 make -j"$(nproc)" M=drivers/infiniband/hw/virtio modules
 ```
 
-后续如果进入 VM 测试，重点看：
+Useful smoke tests after build:
 
 - `ibv_devinfo -d vrdma0`
 - `ibv_rc_pingpong`
-- 双向性能差异
+- bidirectional throughput comparison

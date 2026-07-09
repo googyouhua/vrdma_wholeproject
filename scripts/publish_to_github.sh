@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-remote_url="${1:-https://github.com/xiongweimin1/virtio_rdma_wholeproject.git}"
+remote_url="${1:?usage: publish_to_github.sh <remote-url> [branch]}"
 branch="${2:-main}"
 github_username="${GITHUB_USERNAME:-${GH_USERNAME:-}}"
 github_token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
@@ -17,7 +17,12 @@ fi
 
 if [[ "$remote_url" == https://github.com/* && -n "$github_token" ]]; then
     if [[ -z "$github_username" ]]; then
-        github_username="xiongweimin1"
+        github_username="$(git config user.name || true)"
+    fi
+
+    if [[ -z "$github_username" ]]; then
+        echo "set GITHUB_USERNAME (or GH_USERNAME) when using HTTPS + token" >&2
+        exit 1
     fi
 
     askpass="$(mktemp)"
@@ -26,7 +31,7 @@ if [[ "$remote_url" == https://github.com/* && -n "$github_token" ]]; then
 #!/usr/bin/env bash
 case "$1" in
     *Username*)
-        printf '%s\n' "${GITHUB_USERNAME:-xiongweimin1}"
+        printf '%s\n' "${GITHUB_USERNAME}"
         ;;
     *Password*)
         printf '%s\n' "${GITHUB_TOKEN}"

@@ -1,29 +1,28 @@
 # Publish Checklist
 
-在把这个仓库推到 GitHub 之前，建议按下面顺序检查一遍。
+Use this checklist before publishing the repository.
 
-## 内容检查
+## Content
 
-- 确认根 README 已经说明仓库目的和边界。
-- 确认 `components/` 里每个组件都有自己的 README。
-- 确认 `docs/` 里有架构、构建、测试、性能和许可证说明。
-- 确认 `manifests/` 里有组件清单和测试矩阵。
+- The root README explains the project purpose and boundary.
+- Each component has its own README.
+- `docs/` contains architecture, build, test, performance, licensing, and publish notes.
+- `manifests/` contains machine-readable component and test metadata.
 
-## 安全检查
+## Safety
 
-- 删除内网 IP、主机名、socket 路径、临时目录和后台调试信息。
-- 删除只适合本机的绝对路径，或者把它们放在 manifest 里单独说明。
-- 如果以后加入日志样本，先做脱敏。
+- Remove private hostnames, socket paths, and temporary debug output.
+- Replace local absolute paths with environment variables or relative links.
+- If sample logs are published, scrub them first.
 
-## 代码检查
+## Code
 
-- 如果仓库里放的是补丁系列，确认作者、日期和签名都符合你的发布策略。
-- 如果仓库里放的是代码镜像，确认原始 license header 都还在。
-- 不要把实验性分支和上游候选混成一份说明。
+- Patch series should have proper authorship, dates, and sign-off lines.
+- Source mirrors should keep the upstream license headers intact.
+- Experimental branches should stay clearly separated from the baseline narrative.
 
-## 发布后检查
+## After publishing
 
-- 主页能否直接看懂这个仓库在做什么。
-- 四个组件的入口是否足够清晰。
-- 测试矩阵是否能指引别人复现最小 smoke。
-
+- The landing page should make the repository purpose obvious.
+- Component entry points should be easy to find.
+- The test matrix should point readers to reproducible smoke tests.

@@ -3,10 +3,15 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-kernel_src="${KERNEL_SRC:-/mnt/sda5/Code_vhost_user_rdma/linux-6.16.8}"
-qemu_src="${QEMU_SRC:-/mnt/sda5/Code_vhost_user_rdma/qemu-8.2.0}"
-rdma_src="${RDMA_CORE_SRC:-/mnt/sda5/Code_vhost_user_rdma/rdma-core-virtio-rdma}"
-dpdk_src="${DPDK_SRC:-/mnt/sda5/Code_vhost_user_rdma/dpdk}"
+: "${KERNEL_SRC:?set KERNEL_SRC to the kernel tree to mirror}"
+: "${QEMU_SRC:?set QEMU_SRC to the QEMU tree to mirror}"
+: "${RDMA_CORE_SRC:?set RDMA_CORE_SRC to the rdma-core tree to mirror}"
+: "${DPDK_SRC:?set DPDK_SRC to the DPDK tree to mirror}"
+
+kernel_src="$KERNEL_SRC"
+qemu_src="$QEMU_SRC"
+rdma_src="$RDMA_CORE_SRC"
+dpdk_src="$DPDK_SRC"
 
 require_dir() {
     local path="$1"
@@ -35,7 +40,6 @@ sync_kernel() {
         --exclude 'backups/' \
         --exclude 'temp.c' \
         --exclude 'temp.c.*' \
-        --exclude 'vrdma_selftest*' \
         --exclude '*.o' \
         --exclude '*.ko' \
         --exclude '*.mod*' \

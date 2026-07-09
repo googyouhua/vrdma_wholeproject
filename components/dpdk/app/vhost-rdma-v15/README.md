@@ -1,45 +1,34 @@
 # dpdk-vhost-rdma-v15
 
-该目录是从 `app/vhost-rdma` V1 baseline 复制出来的 V1.5 实验工程。
+This directory is the stable v1.5 backend slice copied from the original DPDK vRDMA app.
 
-目标：
+## Goals
 
-- 多连接 / 多 queue / 多 CPU 并行
-- 减少跨层 copy 和 syscall
-- READ 专项优化
+- Multi-connection, multi-queue, multi-CPU scaling
+- Lower copy and syscall overhead
+- Read-path specific optimization
 
-构建目标：
+## Build target
 
 ```bash
 ninja -C build app/dpdk-vhost-rdma-v15
 ```
 
-## Runtime mode 边界
+## Runtime boundary
 
-默认不传 `--vrdma-mode` 时为 `v15`，用于保留 V1.5/TCP fabric 稳定回退线。
+When `--vrdma-mode` is omitted, the backend stays on `v15` to preserve the stable TCP-fabric fallback line.
 
-V2 DPDK raw fabric 必须显式启动：
+The DPDK raw fabric must be enabled explicitly:
 
 ```bash
 --vrdma-mode v2 --fabric-backend dpdk
 ```
 
-如果只传 `--fabric-backend dpdk`，backend 会拒绝启动，避免 V2 实验误混到 V1.5 路径。
+If only `--fabric-backend dpdk` is passed, the backend should refuse to start so that the v2 experiment does not leak into the v1.5 path.
 
-guest rdma-core provider 默认同样为 `v15`；V2 provider 实验必须显式设置：
+The companion rdma-core provider follows the same rule.
 
-```bash
-export VRDMA_PROVIDER_MODE=v2
-```
+## Notes
 
-V1 baseline 冻结包：
-
-```bash
-perf_results/V1_BASELINE_FREEZE_20260618
-```
-
-详细计划见：
-
-```bash
-app/vhost-rdma-v15/docs/VRDMA_V15_ARCHITECTURE_PLAN.zh-CN.md
-```
+- Detailed implementation notes live under `docs/`.
+- The Chinese notes are kept as engineering runbooks and should not be linked with host-specific absolute paths.

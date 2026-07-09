@@ -1,5 +1,7 @@
 # Build Guide
 
+Replace the example paths below with your local checkouts.
+
 ## 1. Kernel
 
 ```bash
@@ -9,7 +11,7 @@ make olddefconfig
 make -j"$(nproc)" M=drivers/infiniband/hw/virtio modules
 ```
 
-如果只想验证接口可用，重点看：
+Useful build targets:
 
 - `drivers/infiniband/hw/virtio/`
 - `include/uapi/linux/virtio_ids.h`
@@ -24,7 +26,9 @@ meson setup build
 ninja -C build
 ```
 
-如果只想做更小范围验证，可以在 clean tree 上先 `git am`，再检查：
+If you are validating a patch series first, apply it on a clean tree with `git am` and then build.
+
+Relevant files:
 
 - `hw/rdma/vhost-user-rdma.c`
 - `hw/virtio/vhost-user-rdma-pci.c`
@@ -33,13 +37,13 @@ ninja -C build
 ## 3. rdma-core
 
 ```bash
-export RDMA_CORE_TREE=/mnt/sda5/Code_vhost_user_rdma/rdma-core-virtio-rdma
+export RDMA_CORE_TREE=/path/to/rdma-core
 cd "$RDMA_CORE_TREE"
 meson setup build
 ninja -C build
 ```
 
-构建后重点检查：
+Relevant files:
 
 - `providers/virtio/`
 - `kernel-headers/rdma/virtio_rdma_abi.h`
@@ -50,10 +54,10 @@ ninja -C build
 export DPDK_TREE=/path/to/dpdk
 cd "$DPDK_TREE"
 meson setup build
-ninja -C build dpdk-vhost-rdma-v15
+ninja -C build app/dpdk-vhost-rdma-v15
 ```
 
-`vhost-rdma-hybrid` 是独立 Makefile 路径，按该目录自己的说明构建：
+The experimental hybrid backend is built from its own directory:
 
 ```bash
 export DPDK_HYBRID_TREE="$DPDK_TREE/app/vhost-rdma-hybrid"
@@ -61,8 +65,8 @@ cd "$DPDK_HYBRID_TREE"
 make clean all test smoke
 ```
 
-## 建议顺序
+## Recommended order
 
-1. 先编 kernel 和 rdma-core，确认 guest 侧和 userspace provider 没问题。
-2. 再编 QEMU，确认设备模型和 PCI wrapper 可用。
-3. 最后编 DPDK，确认 host 侧 backends、fabric 和 benchmark 可用。
+1. Build kernel and rdma-core first to confirm the guest-side ABI and provider layer.
+2. Build QEMU next to confirm the device model and PCI wrapper.
+3. Build DPDK last to validate the host-side backend, fabric, and benchmark code.

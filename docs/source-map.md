@@ -1,17 +1,15 @@
 # Source Map
 
-这份工作台已经直接镜像了 vRDMA 相关源码切片。下面的“本机工作区”是同步来源，不是唯一展示方式。
-
-下表把每个组件对应到本机工作区、上游仓库和当前补丁系列。
+This table maps each component to its upstream repository, patch series, and path inside this archive.
 
 | Component | Local tree | Upstream repo | Patch series bundle | Repo path in this archive | Notes |
 |---|---|---|---|---|---|
 | Kernel | `${KERNEL_TREE}` | `https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git` | `kernel-linux-6.16.8-vrdma-upstream-clean` | `components/kernel/` | 10 patches, upstream-style series |
-| QEMU | `${QEMU_TREE}` | `https://gitlab.com/qemu-project/qemu.git` | `qemu-8.2.0-vhost-user-rdma-v1` | `components/qemu/` | 6 patches, `mbox` + patch files |
-| rdma-core | `/mnt/sda5/Code_vhost_user_rdma/rdma-core-virtio-rdma` | `https://github.com/linux-rdma/rdma-core.git` | `rdma-core-virtio-rdma-v1` | `components/rdma-core/` | 4 patches, clean-tree validated |
-| DPDK | `${DPDK_TREE}` | `https://github.com/DPDK/dpdk.git` | `n/a` | `components/dpdk/` | Keep v15 baseline and hybrid branch separated |
+| QEMU | `${QEMU_TREE}` | `https://gitlab.com/qemu-project/qemu.git` | `qemu-8.2.0-vhost-user-rdma-v1` | `components/qemu/` | Patch series + mailbox bundle |
+| rdma-core | `${RDMA_CORE_TREE}` | `https://github.com/linux-rdma/rdma-core.git` | `rdma-core-virtio-rdma-v1` | `components/rdma-core/` | Patch series validated on a clean tree |
+| DPDK | `${DPDK_TREE}` | `https://github.com/DPDK/dpdk.git` | n/a | `components/dpdk/` | Keep `vhost-rdma-v15` and `vhost-rdma-hybrid` separate |
 
-## 代码入口概览
+## Code entry points
 
 ### Kernel
 
