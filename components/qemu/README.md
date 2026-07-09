@@ -4,10 +4,10 @@
 
 这一部分对应 QEMU 里的 `vhost-user-rdma` 设备模型和 PCI wrapper。
 
-## 本机工作区
+## 参考工作区
 
-- Local tree: `/mnt/sda5/Code_vhost_user_rdma/qemu-8.2.0`
-- Patch series: `/mnt/sda5/Code_vhost_user_rdma/dpdk/vrdma_patch_series_bundle_20260709/qemu-8.2.0-vhost-user-rdma-v1`
+- QEMU tree: `${QEMU_TREE}`
+- Patch series: `qemu-8.2.0-vhost-user-rdma-v1`
 
 ## 主要代码入口
 
@@ -26,7 +26,8 @@
 ## 建议测试
 
 ```bash
-cd /mnt/sda5/Code_vhost_user_rdma/qemu-8.2.0
+export QEMU_TREE=/path/to/qemu-8.2.0
+cd "$QEMU_TREE"
 git am /path/to/qemu-8.2.0-vhost-user-rdma-v1/000*.patch
 meson setup build
 ninja -C build
@@ -37,4 +38,3 @@ ninja -C build
 - 设备名是否能解析成 `virtio-rdma`
 - `vhost-user-rdma-pci` 是否能挂到 virtio-pci
 - config space 是否与 kernel / rdma-core 对齐
-

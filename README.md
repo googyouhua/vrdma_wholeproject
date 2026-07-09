@@ -2,6 +2,9 @@
 
 这是一个面向个人 GitHub 仓库的 vRDMA 总索引仓库，用来把 `kernel`、`qemu`、`rdma-core`、`dpdk` 四件套的代码、补丁、测试和性能说明统一放到一处。
 
+GitHub 仓库地址：
+[xiongweimin1/virtio_rdma_wholeproject](https://github.com/xiongweimin1/virtio_rdma_wholeproject)
+
 当前仓库先做两件事：
 
 1. 把每个组件的职责、源码入口、补丁系列和测试方式固定下来。
@@ -22,6 +25,7 @@
 - [性能说明](docs/performance.md)
 - [许可证说明](docs/licensing.md)
 - [发布清单](docs/publish-checklist.md)
+- [GitHub 发布指南](docs/github-publish.md)
 - [组件清单](manifests/components.yaml)
 - [测试矩阵](manifests/test-matrix.yaml)
 
@@ -35,8 +39,12 @@
 ## 本仓库的边界
 
 - 这里先放“说明、索引、测试和发布材料”。
-- 代码本体可以先引用本机工作区里的现有树，后续再决定是镜像、子模块还是单独导出到 GitHub 仓库。
+- 代码本体在公开版里只保留来源映射和补丁索引，实际源码树请在本机自行准备。
 - 上游来源代码必须保留各自的许可证和作者信息，不能在公开仓库里把所有源码头统一改成同一个作者。
+
+## 本地使用
+
+如果你要把这份索引和本机工作区配合起来用，可以在自己的 shell 里先定义路径变量，再按各组件 README 里的命令执行。
 
 ## 当前建议
 

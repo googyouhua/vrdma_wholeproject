@@ -1,10 +1,10 @@
 components:
   - name: kernel
-    local_tree: /mnt/sda5/Code_vhost_user_rdma/linux-6.16.8
+    local_tree: ${KERNEL_TREE}
     upstream_repo: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
     upstream_tag: v6.16.8
     license_hint: GPL-2.0-only
-    patch_series: /mnt/sda5/Code_vhost_user_rdma/dpdk/vrdma_patch_series_bundle_20260709/kernel-linux-6.16.8-vrdma-upstream-clean
+    patch_series: kernel-linux-6.16.8-vrdma-upstream-clean
     repo_path: components/kernel
     status: patch-series-ready
     upstream_position: candidate
@@ -15,11 +15,11 @@ components:
       - drivers/infiniband/hw/virtio/vrdma_queue.c
 
   - name: qemu
-    local_tree: /mnt/sda5/Code_vhost_user_rdma/qemu-8.2.0
+    local_tree: ${QEMU_TREE}
     upstream_repo: https://gitlab.com/qemu-project/qemu.git
     upstream_tag: 8.2.0
     license_hint: GPL-2.0-or-later
-    patch_series: /mnt/sda5/Code_vhost_user_rdma/dpdk/vrdma_patch_series_bundle_20260709/qemu-8.2.0-vhost-user-rdma-v1
+    patch_series: qemu-8.2.0-vhost-user-rdma-v1
     repo_path: components/qemu
     status: patch-series-ready
     upstream_position: candidate
@@ -29,11 +29,11 @@ components:
       - include/standard-headers/rdma/virtio_rdma.h
 
   - name: rdma-core
-    local_tree: /mnt/sda5/Code/Code_new/rdma-core
+    local_tree: ${RDMA_CORE_TREE}
     upstream_repo: https://github.com/linux-rdma/rdma-core.git
     upstream_tag: master
     license_hint: mixed
-    patch_series: /mnt/sda5/Code_vhost_user_rdma/dpdk/vrdma_patch_series_bundle_20260709/rdma-core-virtio-rdma-v1
+    patch_series: rdma-core-virtio-rdma-v1
     repo_path: components/rdma-core
     status: patch-series-ready
     upstream_position: candidate
@@ -43,7 +43,7 @@ components:
       - providers/virtio/virtio_rdma.c
 
   - name: dpdk
-    local_tree: /mnt/sda5/Code_vhost_user_rdma/dpdk
+    local_tree: ${DPDK_TREE}
     upstream_repo: https://github.com/DPDK/dpdk.git
     upstream_tag: current-worktree
     license_hint: BSD-3-Clause

@@ -4,10 +4,10 @@
 
 这一部分对应 userspace verbs provider，用来把 `ibv_*`、`perftest` 等程序接到 `virtio-rdma`。
 
-## 本机工作区
+## 参考工作区
 
-- Local tree: `/mnt/sda5/Code/Code_new/rdma-core`
-- Patch series: `/mnt/sda5/Code_vhost_user_rdma/dpdk/vrdma_patch_series_bundle_20260709/rdma-core-virtio-rdma-v1`
+- rdma-core tree: `${RDMA_CORE_TREE}`
+- Patch series: `rdma-core-virtio-rdma-v1`
 
 ## 主要代码入口
 
@@ -27,7 +27,8 @@
 ## 建议测试
 
 ```bash
-cd /mnt/sda5/Code/Code_new/rdma-core
+export RDMA_CORE_TREE=/path/to/rdma-core
+cd "$RDMA_CORE_TREE"
 git am /path/to/rdma-core-virtio-rdma-v1/000*.patch
 meson setup build
 ninja -C build
@@ -38,4 +39,3 @@ ninja -C build
 - `ibv_devinfo -d vrdma0`
 - `ibv_rc_pingpong -d vrdma0 -g 0 -n 1 -s 4096`
 - `ib_send_bw` / `ib_write_bw` 在目标机器上可用时再补
-

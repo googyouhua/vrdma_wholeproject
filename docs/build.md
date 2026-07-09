@@ -3,7 +3,8 @@
 ## 1. Kernel
 
 ```bash
-cd /mnt/sda5/Code_vhost_user_rdma/linux-6.16.8
+export KERNEL_TREE=/path/to/linux-6.16.8
+cd "$KERNEL_TREE"
 make olddefconfig
 make -j"$(nproc)" M=drivers/infiniband/hw/virtio modules
 ```
@@ -17,7 +18,8 @@ make -j"$(nproc)" M=drivers/infiniband/hw/virtio modules
 ## 2. QEMU
 
 ```bash
-cd /mnt/sda5/Code_vhost_user_rdma/qemu-8.2.0
+export QEMU_TREE=/path/to/qemu-8.2.0
+cd "$QEMU_TREE"
 meson setup build
 ninja -C build
 ```
@@ -31,7 +33,8 @@ ninja -C build
 ## 3. rdma-core
 
 ```bash
-cd /mnt/sda5/Code/Code_new/rdma-core
+export RDMA_CORE_TREE=/path/to/rdma-core
+cd "$RDMA_CORE_TREE"
 meson setup build
 ninja -C build
 ```
@@ -44,7 +47,8 @@ ninja -C build
 ## 4. DPDK
 
 ```bash
-cd /mnt/sda5/Code_vhost_user_rdma/dpdk
+export DPDK_TREE=/path/to/dpdk
+cd "$DPDK_TREE"
 meson setup build
 ninja -C build dpdk-vhost-rdma-v15
 ```
@@ -52,7 +56,8 @@ ninja -C build dpdk-vhost-rdma-v15
 `vhost-rdma-hybrid` 是独立 Makefile 路径，按该目录自己的说明构建：
 
 ```bash
-cd /mnt/sda5/Code_vhost_user_rdma/dpdk/app/vhost-rdma-hybrid
+export DPDK_HYBRID_TREE="$DPDK_TREE/app/vhost-rdma-hybrid"
+cd "$DPDK_HYBRID_TREE"
 make clean all test smoke
 ```
 
@@ -61,4 +66,3 @@ make clean all test smoke
 1. 先编 kernel 和 rdma-core，确认 guest 侧和 userspace provider 没问题。
 2. 再编 QEMU，确认设备模型和 PCI wrapper 可用。
 3. 最后编 DPDK，确认 host 侧 backends、fabric 和 benchmark 可用。
-

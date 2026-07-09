@@ -4,10 +4,10 @@
 
 这一部分对应 guest 侧 Linux `virtio-rdma` 驱动，是 vRDMA 四件套里的 kernel 组件。
 
-## 本机工作区
+## 参考工作区
 
-- Local tree: `/mnt/sda5/Code_vhost_user_rdma/linux-6.16.8`
-- Patch series: `/mnt/sda5/Code_vhost_user_rdma/dpdk/vrdma_patch_series_bundle_20260709/kernel-linux-6.16.8-vrdma-upstream-clean`
+- Kernel tree: `${KERNEL_TREE}`
+- Patch series: `kernel-linux-6.16.8-vrdma-upstream-clean`
 
 ## 上游基线
 
@@ -32,7 +32,8 @@
 ## 建议测试
 
 ```bash
-cd /mnt/sda5/Code_vhost_user_rdma/linux-6.16.8
+export KERNEL_TREE=/path/to/linux-6.16.8
+cd "$KERNEL_TREE"
 git am /path/to/kernel-linux-6.16.8-vrdma-upstream-clean/000*.patch
 make -j"$(nproc)" M=drivers/infiniband/hw/virtio modules
 ```
@@ -42,4 +43,3 @@ make -j"$(nproc)" M=drivers/infiniband/hw/virtio modules
 - `ibv_devinfo -d vrdma0`
 - `ibv_rc_pingpong`
 - 双向性能差异
-

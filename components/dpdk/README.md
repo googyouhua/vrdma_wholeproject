@@ -8,9 +8,9 @@
 - `vhost-rdma-hybrid`：高性能实验分支
 - `vrdma-ib-bw`：带宽测试程序
 
-## 本机工作区
+## 参考工作区
 
-- Local tree: `/mnt/sda5/Code_vhost_user_rdma/dpdk`
+- DPDK tree: `${DPDK_TREE}`
 
 ## 主要代码入口
 
@@ -42,7 +42,8 @@
 ## 建议测试
 
 ```bash
-cd /mnt/sda5/Code_vhost_user_rdma/dpdk
+export DPDK_TREE=/path/to/dpdk
+cd "$DPDK_TREE"
 meson setup build
 ninja -C build dpdk-vhost-rdma-v15
 ```
@@ -50,7 +51,8 @@ ninja -C build dpdk-vhost-rdma-v15
 Hybrid 独立测试：
 
 ```bash
-cd /mnt/sda5/Code_vhost_user_rdma/dpdk/app/vhost-rdma-hybrid
+export DPDK_HYBRID_TREE="$DPDK_TREE/app/vhost-rdma-hybrid"
+cd "$DPDK_HYBRID_TREE"
 make clean all test smoke
 ```
 
@@ -59,4 +61,3 @@ make clean all test smoke
 - 64 B / 4 KB / 64 KB / 256 KB
 - 单向与双向对比
 - 222/223 交叉测试
-
