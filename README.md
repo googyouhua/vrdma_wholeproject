@@ -20,6 +20,7 @@ GitHub 仓库地址：
 
 - [组件映射](docs/source-map.md)
 - [整体架构](docs/architecture.md)
+- [私有工作台](docs/private-workbench.md)
 - [构建说明](docs/build.md)
 - [测试说明](docs/test-plan.md)
 - [性能说明](docs/performance.md)
@@ -41,6 +42,12 @@ GitHub 仓库地址：
 - 这里先放“说明、索引、测试和发布材料”。
 - 代码本体在公开版里只保留来源映射和补丁索引，实际源码树请在本机自行准备。
 - 上游来源代码必须保留各自的许可证和作者信息，不能在公开仓库里把所有源码头统一改成同一个作者。
+
+## 私有工作台模式
+
+如果你要把四件套实际代码放到 GitHub 上，推荐走四个私有仓库分别承载源码，当前这个仓库只负责做总控索引和流程入口。
+
+具体落地说明见 [私有工作台](docs/private-workbench.md)。
 
 ## 本地使用
 

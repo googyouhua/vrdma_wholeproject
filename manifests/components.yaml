@@ -4,6 +4,7 @@ components:
     upstream_repo: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
     upstream_tag: v6.16.8
     license_hint: GPL-2.0-only
+    github_repo: xiongweimin1/virtio-rdma-kernel
     patch_series: kernel-linux-6.16.8-vrdma-upstream-clean
     repo_path: components/kernel
     status: patch-series-ready
@@ -19,6 +20,7 @@ components:
     upstream_repo: https://gitlab.com/qemu-project/qemu.git
     upstream_tag: 8.2.0
     license_hint: GPL-2.0-or-later
+    github_repo: xiongweimin1/virtio-rdma-qemu
     patch_series: qemu-8.2.0-vhost-user-rdma-v1
     repo_path: components/qemu
     status: patch-series-ready
@@ -33,6 +35,7 @@ components:
     upstream_repo: https://github.com/linux-rdma/rdma-core.git
     upstream_tag: master
     license_hint: mixed
+    github_repo: xiongweimin1/virtio-rdma-rdma-core
     patch_series: rdma-core-virtio-rdma-v1
     repo_path: components/rdma-core
     status: patch-series-ready
@@ -47,6 +50,7 @@ components:
     upstream_repo: https://github.com/DPDK/dpdk.git
     upstream_tag: current-worktree
     license_hint: BSD-3-Clause
+    github_repo: xiongweimin1/virtio-rdma-dpdk
     patch_series: n/a
     repo_path: components/dpdk
     status: internal-product-tree
