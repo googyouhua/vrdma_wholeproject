@@ -15,6 +15,7 @@ GitHub repository:
 ## Start Here
 
 - [Public information architecture](docs/public-info-architecture.md)
+- [Public release summary](docs/public-release-summary.md)
 - [Architecture overview](docs/architecture.md)
 - [Source map](docs/source-map.md)
 - [Build guide](docs/build.md)

@@ -7,6 +7,7 @@ This repository uses a two-layer documentation model.
 These are the files most readers should open first:
 
 - `README.md`
+- `docs/public-release-summary.md`
 - `docs/architecture.md`
 - `docs/source-map.md`
 - `docs/build.md`
