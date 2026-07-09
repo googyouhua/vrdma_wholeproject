@@ -14,6 +14,19 @@ git remote add origin https://github.com/xiongweimin1/virtio_rdma_wholeproject.g
 git push -u origin main
 ```
 
+如果你想用非交互方式推送，先准备 GitHub Personal Access Token，然后在 shell 里设置：
+
+```bash
+export GITHUB_USERNAME=xiongweimin1
+export GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+bash scripts/publish_to_github.sh
+```
+
+注意两点：
+
+- GitHub 不再支持账号密码直接做 Git 操作，所以这里的 `Password` 必须是 PAT，不是登录密码。
+- `Username` 要填你的 GitHub 用户名，不要填邮箱地址。
+
 如果你更习惯 SSH，也可以用：
 
 ```bash
