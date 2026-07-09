@@ -1,6 +1,6 @@
 # vRDMA Integration Archive
 
-这是一个面向个人 GitHub 仓库的 vRDMA 总索引仓库，用来把 `kernel`、`qemu`、`rdma-core`、`dpdk` 四件套的代码、补丁、测试和性能说明统一放到一处。
+这是一个面向个人 GitHub 仓库的 vRDMA 总索引仓库，用来把 `kernel`、`qemu`、`rdma-core`、`dpdk` 四件套的代码切片、补丁、测试和性能说明统一放到一处。
 
 GitHub 仓库地址：
 [xiongweimin1/virtio_rdma_wholeproject](https://github.com/xiongweimin1/virtio_rdma_wholeproject)
@@ -45,9 +45,9 @@ GitHub 仓库地址：
 
 ## 私有工作台模式
 
-如果你要把四件套实际代码放到 GitHub 上，推荐走四个私有仓库分别承载源码，当前这个仓库只负责做总控索引和流程入口。
+当前这个仓库已经直接镜像了四件套的 vRDMA 相关源码切片，`components/` 目录下面现在不只是 README，而是真正的代码和说明混合视图。
 
-具体落地说明见 [私有工作台](docs/private-workbench.md)。
+同步和更新方式见 [私有工作台](docs/private-workbench.md)。
 
 ## 本地使用
 

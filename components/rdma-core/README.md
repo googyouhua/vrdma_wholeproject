@@ -6,7 +6,7 @@
 
 ## 参考工作区
 
-- rdma-core tree: `${RDMA_CORE_TREE}`
+- rdma-core tree: `/mnt/sda5/Code_vhost_user_rdma/rdma-core-virtio-rdma`
 - Patch series: `rdma-core-virtio-rdma-v1`
 
 ## 主要代码入口
@@ -27,7 +27,7 @@
 ## 建议测试
 
 ```bash
-export RDMA_CORE_TREE=/path/to/rdma-core
+export RDMA_CORE_TREE=/mnt/sda5/Code_vhost_user_rdma/rdma-core-virtio-rdma
 cd "$RDMA_CORE_TREE"
 git am /path/to/rdma-core-virtio-rdma-v1/000*.patch
 meson setup build

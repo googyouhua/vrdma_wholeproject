@@ -1,0 +1,4 @@
+# Append to rdma-core libibverbs/examples/CMakeLists.txt AFTER copying
+# vrdma_ib_bw.c into this same directory (libibverbs/examples/).
+rdma_executable(ibv_vrdma_bw vrdma_ib_bw.c)
+target_link_libraries(ibv_vrdma_bw LINK_PRIVATE ibverbs)

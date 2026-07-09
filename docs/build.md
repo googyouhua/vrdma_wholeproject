@@ -33,7 +33,7 @@ ninja -C build
 ## 3. rdma-core
 
 ```bash
-export RDMA_CORE_TREE=/path/to/rdma-core
+export RDMA_CORE_TREE=/mnt/sda5/Code_vhost_user_rdma/rdma-core-virtio-rdma
 cd "$RDMA_CORE_TREE"
 meson setup build
 ninja -C build

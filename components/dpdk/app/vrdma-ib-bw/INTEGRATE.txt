@@ -1,0 +1,34 @@
+Integrate ibv_vrdma_bw into rdma-core (target VM only builds rdma-core)
+========================================================================
+
+You need BOTH the source file and the CMake lines. Order matters.
+
+1) Copy the source into libibverbs/examples/ (same directory as that
+   CMakeLists.txt). If this file is missing, CMake fails with:
+   "Cannot find source file: vrdma_ib_bw.c"
+
+   cp vrdma_ib_bw.c  $RDMA_CORE/libibverbs/examples/
+
+   Verify: ls $RDMA_CORE/libibverbs/examples/vrdma_ib_bw.c
+
+2) Register the target (only after step 1). Either:
+
+   cat examples-CMakeLists.append >> $RDMA_CORE/libibverbs/examples/CMakeLists.txt
+
+   or manually paste the two non-comment lines from examples-CMakeLists.append
+   into that CMakeLists.txt after the other rdma_executable() entries.
+
+   If you append CMake twice, you may get duplicate-target errors; edit the
+   file and remove duplicate ibv_vrdma_bw blocks.
+
+3) Reconfigure from a clean build dir (or rm CMakeCache.txt) then build.
+   The program is installed as ibv_vrdma_bw.
+
+4) Example:
+
+   ibv_vrdma_bw --listen -d vrdma0 -g 0 -s 4096 -n 200000 -q 128
+   ibv_vrdma_bw 10.0.0.11 -d vrdma0 -g 0 -s 4096 -n 200000 -q 128
+
+   Write mode: add -M write on both ends. Meta TCP uses port+1 from -p.
+
+This file is self-contained (does not use pingpong.c / ibverbs_tools).
