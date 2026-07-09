@@ -1,0 +1,59 @@
+components:
+  - name: kernel
+    local_tree: /mnt/sda5/Code_vhost_user_rdma/linux-6.16.8
+    upstream_repo: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
+    upstream_tag: v6.16.8
+    license_hint: GPL-2.0-only
+    patch_series: /mnt/sda5/Code_vhost_user_rdma/dpdk/vrdma_patch_series_bundle_20260709/kernel-linux-6.16.8-vrdma-upstream-clean
+    repo_path: components/kernel
+    status: patch-series-ready
+    upstream_position: candidate
+    main_files:
+      - drivers/infiniband/hw/virtio/vrdma_main.c
+      - drivers/infiniband/hw/virtio/vrdma_dev.c
+      - drivers/infiniband/hw/virtio/vrdma_ib.c
+      - drivers/infiniband/hw/virtio/vrdma_queue.c
+
+  - name: qemu
+    local_tree: /mnt/sda5/Code_vhost_user_rdma/qemu-8.2.0
+    upstream_repo: https://gitlab.com/qemu-project/qemu.git
+    upstream_tag: 8.2.0
+    license_hint: GPL-2.0-or-later
+    patch_series: /mnt/sda5/Code_vhost_user_rdma/dpdk/vrdma_patch_series_bundle_20260709/qemu-8.2.0-vhost-user-rdma-v1
+    repo_path: components/qemu
+    status: patch-series-ready
+    upstream_position: candidate
+    main_files:
+      - hw/rdma/vhost-user-rdma.c
+      - hw/virtio/vhost-user-rdma-pci.c
+      - include/standard-headers/rdma/virtio_rdma.h
+
+  - name: rdma-core
+    local_tree: /mnt/sda5/Code/Code_new/rdma-core
+    upstream_repo: https://github.com/linux-rdma/rdma-core.git
+    upstream_tag: master
+    license_hint: mixed
+    patch_series: /mnt/sda5/Code_vhost_user_rdma/dpdk/vrdma_patch_series_bundle_20260709/rdma-core-virtio-rdma-v1
+    repo_path: components/rdma-core
+    status: patch-series-ready
+    upstream_position: candidate
+    main_files:
+      - kernel-headers/rdma/virtio_rdma_abi.h
+      - providers/virtio/virtio.c
+      - providers/virtio/virtio_rdma.c
+
+  - name: dpdk
+    local_tree: /mnt/sda5/Code_vhost_user_rdma/dpdk
+    upstream_repo: https://github.com/DPDK/dpdk.git
+    upstream_tag: current-worktree
+    license_hint: BSD-3-Clause
+    patch_series: n/a
+    repo_path: components/dpdk
+    status: internal-product-tree
+    upstream_position: out-of-tree
+    main_files:
+      - app/vhost-rdma-v15/rdma_main.c
+      - app/vhost-rdma-v15/rdma_fabric.c
+      - app/vhost-rdma-v15/rdma_data.c
+      - app/vhost-rdma-hybrid/hybrid_router.c
+      - app/vrdma-ib-bw/vrdma_ib_bw.c

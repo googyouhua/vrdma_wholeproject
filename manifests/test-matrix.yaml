@@ -1,0 +1,46 @@
+tests:
+  - name: kernel-clean-tree-am
+    component: kernel
+    command: git am 000*.patch
+    expected: all patches apply cleanly
+
+  - name: kernel-module-build
+    component: kernel
+    command: make -j"$(nproc)" M=drivers/infiniband/hw/virtio modules
+    expected: modules build successfully
+
+  - name: qemu-clean-tree-am
+    component: qemu
+    command: git am 000*.patch
+    expected: all patches apply cleanly
+
+  - name: qemu-build
+    component: qemu
+    command: meson setup build && ninja -C build
+    expected: qemu builds successfully
+
+  - name: rdma-core-clean-tree-am
+    component: rdma-core
+    command: git am 000*.patch
+    expected: all patches apply cleanly
+
+  - name: rdma-core-build
+    component: rdma-core
+    command: meson setup build && ninja -C build
+    expected: provider and headers build successfully
+
+  - name: dpdk-v15-smoke
+    component: dpdk
+    command: $VRDMA_RDMA_ROOT/bin/ibv_rc_pingpong -d vrdma0 -g 0 -n 1 -s 4096
+    expected: one-iteration pingpong completes
+
+  - name: dpdk-bidir-smoke
+    component: dpdk
+    command: $VRDMA_RDMA_ROOT/bin/ibv_rc_pingpong -d vrdma0 -g 0 -n 1000 -s 4096 <peer>
+    expected: record both directions and compare asymmetry
+
+  - name: hybrid-smoke
+    component: dpdk
+    command: cd app/vhost-rdma-hybrid && make clean all test smoke
+    expected: 64B/4KB/TCP and 64KB/256KB/DPDK behavior visible
+

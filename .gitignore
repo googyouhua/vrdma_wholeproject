@@ -1,0 +1,25 @@
+# build outputs
+build/
+*/build/
+*.o
+*.a
+*.so
+*.d
+
+# logs and temp files
+*.log
+*.tmp
+*.swp
+*.bak
+*.orig
+
+# editor and OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# local artifacts
+artifacts/
+tmp/
+
