@@ -1088,8 +1088,13 @@ vrdma_mr_contig_hva(struct vrdma_dev *dev, struct vrdma_mr *mr,
 	}
 
 	offset = addr - mr->iova;
-	page_idx = offset >> VRDMA_PAGE_SHIFT;
-	page_off = offset & (VRDMA_PAGE_SIZE - 1);
+	/* NOTE: iova is usually NOT page-aligned (malloc buffers), so both
+	 * page_idx and page_off must be derived from the absolute address.
+	 * Using bare offset>>12 keeps byte 4080 of a ...010-based buffer
+	 * in page 0 instead of page 1 and corrupts +-16 bytes around it. */
+	page_idx = (addr - (mr->iova & ~(uint64_t)(VRDMA_PAGE_SIZE - 1))) >>
+		   VRDMA_PAGE_SHIFT;
+	page_off = addr & (VRDMA_PAGE_SIZE - 1);
 	if (page_idx >= mr->npages)
 		return NULL;
 
@@ -4198,8 +4203,10 @@ vrdma_remote_mr_contig_hva(int backend_id, const struct vrdma_remote_mr *mr,
 		return NULL;
 
 	offset = addr - mr->iova;
-	page_idx = offset >> VRDMA_PAGE_SHIFT;
-	page_off = offset & (VRDMA_PAGE_SIZE - 1);
+	/* Same unaligned-iova rule as above: derive both from addr. */
+	page_idx = (addr - (mr->iova & ~(uint64_t)(VRDMA_PAGE_SIZE - 1))) >>
+		   VRDMA_PAGE_SHIFT;
+	page_off = addr & (VRDMA_PAGE_SIZE - 1);
 	if (page_idx >= mr->npages)
 		return NULL;
 

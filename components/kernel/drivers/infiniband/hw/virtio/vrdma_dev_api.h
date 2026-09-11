@@ -123,6 +123,17 @@ struct vrdma_rsp_create_cq {
 	u32 cqn;
 };
 
+/*
+ * Extended responses for userspace objects. The backend classifies a QP/CQ
+ * as userspace vs kernel-internal by response length (out_len thresholds:
+ * QP > 32 bytes, CQ > 8 bytes), which selects the WQE ABI used to parse
+ * its queues. Kernel-internal objects keep the minimal response.
+ */
+struct vrdma_rsp_create_cq_user {
+	u32 cqn;
+	__u8 reserved[60];
+};
+
 struct vrdma_cmd_destroy_cq {
 	u32 cqn;
 };
@@ -151,6 +162,12 @@ struct vrdma_cmd_create_qp {
 
 struct vrdma_rsp_create_qp {
 	__u32 qpn;
+};
+
+/* See vrdma_rsp_create_cq_user above: userspace QPs need > 32 bytes. */
+struct vrdma_rsp_create_qp_user {
+	__u32 qpn;
+	__u8 reserved[60];
 };
 
 struct vrdma_cmd_destroy_qp {

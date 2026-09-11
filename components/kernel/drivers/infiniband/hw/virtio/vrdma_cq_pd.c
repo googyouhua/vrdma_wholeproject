@@ -63,7 +63,8 @@ int vrdma_create_cq(struct ib_cq *ibcq,
 		goto err_free_queue;
 	}
 
-	rsp = kmalloc(sizeof(*rsp), GFP_KERNEL);
+	rsp = kmalloc(udata ? sizeof(struct vrdma_rsp_create_cq_user) :
+			      sizeof(*rsp), GFP_KERNEL);
 	if (!rsp) {
 		ret = -ENOMEM;
 		goto err_free_cmd;
@@ -79,7 +80,8 @@ int vrdma_create_cq(struct ib_cq *ibcq,
 
 	cmd->cqe = entries;
 	sg_init_one(&in, cmd, sizeof(*cmd));
-	sg_init_one(&out, rsp, sizeof(*rsp));
+	sg_init_one(&out, rsp, udata ? sizeof(struct vrdma_rsp_create_cq_user) :
+				       sizeof(*rsp));
 
 	ret = vrdma_exec_verbs_cmd(vdev, VIRTIO_RDMA_CMD_CREATE_CQ, &in, &out);
 	if (ret) {

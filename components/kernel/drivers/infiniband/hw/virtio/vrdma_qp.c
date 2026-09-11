@@ -172,7 +172,10 @@ int vrdma_create_qp(struct ib_qp *ibqp, struct ib_qp_init_attr *attr,
 		goto err_alloc_cmd;
 	}
 
-	rsp = kzalloc(sizeof(*rsp), GFP_KERNEL);
+	/* Userspace QPs need an extended response (> 32 bytes) so the
+	 * backend classifies them with the userspace WQE ABI. */
+	rsp = kzalloc(udata ? sizeof(struct vrdma_rsp_create_qp_user) :
+			      sizeof(*rsp), GFP_KERNEL);
 	if (!rsp) {
 		ret = -ENOMEM;
 		goto err_alloc_rsp;
@@ -190,7 +193,8 @@ int vrdma_create_qp(struct ib_qp *ibqp, struct ib_qp_init_attr *attr,
 	cmd->max_inline_data = attr->cap.max_inline_data;
 
 	sg_init_one(&in_sgs, cmd, sizeof(*cmd));
-	sg_init_one(&out_sgs, rsp, sizeof(*rsp));
+	sg_init_one(&out_sgs, rsp, udata ? sizeof(struct vrdma_rsp_create_qp_user) :
+					       sizeof(*rsp));
 
 	rc = vrdma_exec_verbs_cmd(vdev, VIRTIO_RDMA_CMD_CREATE_QP,
 				  &in_sgs, &out_sgs);

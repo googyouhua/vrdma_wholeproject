@@ -527,7 +527,11 @@ vrdma_get_host_features(void)
 	       (1ULL << VIRTIO_RING_F_INDIRECT_DESC) |
 	       (1ULL << VIRTIO_RING_F_EVENT_IDX) |
 	       (1ULL << VIRTIO_F_NOTIFY_ON_EMPTY) |
-	       (1ULL << VHOST_USER_F_PROTOCOL_FEATURES);
+	       (1ULL << VHOST_USER_F_PROTOCOL_FEATURES) |
+	       /* VIRTIO_F_RING_RESET (bit 40): accepted for QEMU 8.2 +
+	        * Linux 6.16 guests that negotiate it; undefined in
+	        * DPDK 23.11 headers. */
+	       (1ULL << 40);
 }
 
 uint64_t

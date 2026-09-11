@@ -18,7 +18,11 @@
 #include "vrdma_abi.h"
 
 #define VRTIO_RDMA_PAGE_PER_TBL 512
-#define VRDMA_MAX_PAGES         512 * 512
+/* L1 holds one DMA address per L2 table; size it dynamically so large
+ * registrations (e.g. multi-GB buddy blocks) fit. 4096 L2 tables cover
+ * up to 8 GiB at 4 KiB pages. */
+#define VRDMA_MAX_L1_ENTRIES    4096
+#define VRDMA_MAX_PAGES         (VRDMA_MAX_L1_ENTRIES * VRTIO_RDMA_PAGE_PER_TBL)
 
 /**
  * vrdma_get_dma_mr - Get a DMA memory region (uncached, direct-access MR)
@@ -155,15 +159,21 @@ static uint64_t **vrdma_init_page_tbl(struct vrdma_dev *dev,
 	uint64_t **l1_table_k;         /* L1: stores kernel vaddrs of L2s (for free) */
 	dma_addr_t l1_dma_addr;
 	dma_addr_t l2_dma_addr;
+	size_t l1_size;
 	int i;
 
-	/* Allocate L1 table: must be DMA-coherent because device reads it */
-	l1_table = dma_alloc_coherent(dev->vdev->dev.parent, PAGE_SIZE, &l1_dma_addr, GFP_KERNEL);
+	if (nl2 > VRDMA_MAX_L1_ENTRIES)
+		return NULL;
+
+	/* Allocate L1 table: must be DMA-coherent because device reads it.
+	 * Sized for the actual L2 count, not a fixed single page. */
+	l1_size = PAGE_ALIGN(nl2 * sizeof(uint64_t));
+	l1_table = dma_alloc_coherent(dev->vdev->dev.parent, l1_size, &l1_dma_addr, GFP_KERNEL);
 	if (!l1_table)
 		return NULL;
 
 	/* Allocate kernel-space array to track L2 virtual addresses */
-	l1_table_k = kzalloc(PAGE_SIZE, GFP_KERNEL);
+	l1_table_k = kzalloc(l1_size, GFP_KERNEL);
 	if (!l1_table_k)
 		goto err_free_l1_table;
 
@@ -190,7 +200,7 @@ err_free_l2_tables:
 	kfree(l1_table_k);
 
 err_free_l1_table:
-	dma_free_coherent(dev->vdev->dev.parent, PAGE_SIZE, l1_table, l1_dma_addr);
+	dma_free_coherent(dev->vdev->dev.parent, l1_size, l1_table, l1_dma_addr);
 
 	return NULL;
 }
@@ -212,6 +222,7 @@ static void vrdma_free_page_tbl(struct vrdma_dev *dev,
 				unsigned int npages)
 {
 	unsigned int nl2 = (npages == 0) ? 0 : (npages + 511) / 512;
+	size_t l1_size = PAGE_ALIGN(nl2 * sizeof(uint64_t));
 	int i;
 
 	if (!pages_k || !pages)
@@ -228,7 +239,7 @@ static void vrdma_free_page_tbl(struct vrdma_dev *dev,
 	kfree(pages_k);
 
 	/* Free L1 DMA table */
-	dma_free_coherent(dev->vdev->dev.parent, PAGE_SIZE, pages, dma_pages);
+	dma_free_coherent(dev->vdev->dev.parent, l1_size, pages, dma_pages);
 }
 
 /**

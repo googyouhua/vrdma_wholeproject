@@ -601,7 +601,10 @@ struct vrdma_qp_attr {
 	} cap;
 	struct vrdma_ah_attr {
 		struct vrdma_global_route {
-			uint8_t dgid[16];
+			/* Match kernel union ib_gid (8-byte aligned); plain
+			 * uint8_t[16] packs to 4-byte alignment and shifts
+			 * ah_attr by 4 against the guest driver. */
+			union { uint8_t dgid[16]; uint64_t dgid_align[2]; };
 			uint32_t flow_label;
 			uint8_t sgid_index;
 			uint8_t hop_limit;
