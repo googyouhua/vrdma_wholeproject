@@ -20,6 +20,7 @@ GitHub repository:
 - [Source map](docs/source-map.md)
 - [Build guide](docs/build.md)
 - [Test plan](docs/test-plan.md)
+- [Mooncake validation on virtio-rdma](docs/mooncake-vrdma-validation.md)
 - [Performance notes](docs/performance.md)
 - [Licensing](docs/licensing.md)
 - [Publish checklist](docs/publish-checklist.md)
