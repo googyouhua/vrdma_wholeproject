@@ -31,6 +31,7 @@ struct vrdma_dev;
 #define VRDMA_MAX_MR          512
 #define VRDMA_MAX_AH          128
 #define VRDMA_MAX_GID         16
+#define VRDMA_MAX_SRQ         32
 
 /* QEMU requests 256 vqs; keep arrays sized for that while using a subset. */
 #define VRDMA_MAX_VQS         256
@@ -524,6 +525,11 @@ enum vrdma_verbs_cmd {
 	VRDMA_CMD_ADD_GID,
 	VRDMA_CMD_DEL_GID,
 	VRDMA_CMD_REQ_NOTIFY_CQ,
+	VRDMA_CMD_CREATE_SRQ,
+	VRDMA_CMD_MODIFY_SRQ,
+	VRDMA_CMD_QUERY_SRQ,
+	VRDMA_CMD_DESTROY_SRQ,
+	VRDMA_CMD_POST_SRQ_RECV,
 };
 
 struct vrdma_cmd_query_port { uint32_t port; };
@@ -545,9 +551,60 @@ struct vrdma_cmd_create_qp {
 	uint32_t max_recv_sge;
 	uint32_t recv_cqn;
 	uint32_t max_inline_data;
+	/* SRQ binding; zero = private RQ (legacy guests send a shorter cmd). */
+	uint8_t  is_srq;
+	uint8_t  reserved[3];
+	uint32_t srq_handle;
 };
 struct vrdma_rsp_create_qp { uint32_t qpn; };
 struct vrdma_cmd_destroy_qp { uint32_t qpn; };
+
+/* Shared Receive Queue (SRQ) verbs (software emulation, QEMU-compatible). */
+#define VRDMA_DEFAULT_MAX_SRQ		512
+#define VRDMA_DEFAULT_MAX_SRQ_WR	512
+#define VRDMA_DEFAULT_MAX_SRQ_SGE	1
+
+/* Reserved-tail offsets for SRQ caps (mirror kernel vrdma_dev_api.h). */
+#define VRDMA_CFG_SRQ_MAX_SRQ_OFF	12
+#define VRDMA_CFG_SRQ_MAX_WR_OFF	16
+#define VRDMA_CFG_SRQ_MAX_SGE_OFF	20
+
+/* SRQ modify mask bits (mirror IBV_SRQ_MAX_WR / IBV_SRQ_LIMIT). */
+#define VRDMA_SRQ_ATTR_MAX_WR	(1U << 0)
+#define VRDMA_SRQ_ATTR_LIMIT	(1U << 1)
+
+struct vrdma_cmd_create_srq {
+	uint32_t pdn;
+	uint32_t max_wr;
+	uint32_t max_sge;
+	uint32_t srq_limit;
+};
+struct vrdma_rsp_create_srq { uint32_t srqn; };
+
+struct vrdma_cmd_modify_srq {
+	uint32_t srqn;
+	uint32_t attr_mask;
+	uint32_t max_wr;
+	uint32_t srq_limit;
+};
+struct vrdma_rsp_modify_srq { uint32_t srqn; };
+
+struct vrdma_cmd_query_srq { uint32_t srqn; };
+struct vrdma_rsp_query_srq {
+	uint32_t max_wr;
+	uint32_t max_sge;
+	uint32_t srq_limit;
+};
+
+struct vrdma_cmd_destroy_srq { uint32_t srqn; };
+
+/* POST_SRQ_RECV: fixed header followed by num_sge struct vrdma_sge. */
+struct vrdma_cmd_post_srq_recv {
+	uint32_t srqn;
+	uint32_t num_sge;
+	uint64_t wr_id;
+	/* struct vrdma_sge sge[]; */
+};
 
 struct vrdma_cmd_get_dma_mr { uint32_t pdn; uint32_t access_flags; };
 struct vrdma_rsp_get_dma_mr { uint32_t mrn; uint32_t lkey; uint32_t rkey; };
@@ -750,6 +807,8 @@ struct vrdma_qp {
 	uint8_t state;
 	bool is_user;
 	uint8_t sq_sig_type;
+	uint8_t is_srq;
+	uint32_t srq_handle;
 	uint16_t sq_vq;
 	uint16_t rq_vq;
 	uint32_t send_cqn;
@@ -769,6 +828,27 @@ struct vrdma_gid_entry {
 	bool valid;
 };
 
+/*
+ * struct vrdma_srq - Software-emulated Shared Receive Queue.
+ *
+ * A single SRQ owns a ring of posted receive buffers and may be shared
+ * by multiple QPs (qp->is_srq, qp->srq_handle). Data-path receive
+ * completion prefers the bound SRQ ring over the QP-private rq_ring.
+ * srq_limit arms the IBV_SRQ_LIMIT-style event: when the number of
+ * remaining posted buffers drops to srq_limit, limit_hits is bumped
+ * (guest observes it via QUERY_SRQ; no async event channel exists).
+ */
+struct vrdma_srq {
+	uint32_t srqn;
+	uint32_t pdn;
+	uint32_t max_wr;
+	uint32_t max_sge;
+	uint32_t srq_limit;
+	uint32_t qp_refcnt;
+	uint64_t limit_hits;
+	struct vrdma_rq_ring ring;
+};
+
 struct vrdma_dev {
 	int vid;
 	char ifname[64];
@@ -779,6 +859,7 @@ struct vrdma_dev {
 	struct vrdma_cq *cqs[VRDMA_MAX_CQ];
 	struct vrdma_pd *pds[VRDMA_MAX_PD];
 	struct vrdma_mr *mrs[VRDMA_MAX_MR];
+	struct vrdma_srq *srqs[VRDMA_MAX_SRQ];
 	struct virtio_rdma_config cfg;
 	struct vrdma_mem_table local_mem;
 	struct vrdma_gid_entry gids[VRDMA_MAX_GID];
@@ -986,7 +1067,11 @@ void vrdma_dev_update_mem(struct vrdma_dev *dev);
 /* control/data processing */
 int vrdma_ctrl_process(struct vrdma_dev *dev);
 int vrdma_data_process(struct vrdma_dev *dev);
-int vrdma_data_process_lcore(struct vrdma_dev *dev, uint32_t qp_mask_slice);
+int vrdma_rq_ring_push(struct vrdma_rq_ring *rq,
+		       const struct vrdma_rq_entry *ent);
+int vrdma_rq_ring_pop(struct vrdma_rq_ring *rq, struct vrdma_rq_entry *ent);
+int vrdma_srq_consume(struct vrdma_dev *dev, struct vrdma_qp *qp,
+		      struct vrdma_rq_entry *out);int vrdma_data_process_lcore(struct vrdma_dev *dev, uint32_t qp_mask_slice);
 void vrdma_data_set_rq_full_mode(enum vrdma_rq_full_mode mode);
 enum vrdma_rq_full_mode vrdma_data_get_rq_full_mode(void);
 uint32_t vrdma_data_abort_qp_reqs(struct vrdma_dev *dev, uint32_t qpn,

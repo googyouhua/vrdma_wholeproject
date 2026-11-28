@@ -2727,7 +2727,7 @@ vrdma_rq_ring_empty(struct vrdma_rq_ring *rq)
 	return rq->count == 0;
 }
 
-static int
+int
 vrdma_rq_ring_push(struct vrdma_rq_ring *rq, const struct vrdma_rq_entry *ent)
 {
 	if (vrdma_rq_ring_full(rq))
@@ -2747,7 +2747,7 @@ vrdma_rq_ring_push(struct vrdma_rq_ring *rq, const struct vrdma_rq_entry *ent)
 	return 0;
 }
 
-static int
+int
 vrdma_rq_ring_pop(struct vrdma_rq_ring *rq, struct vrdma_rq_entry *ent)
 {
 	if (vrdma_rq_ring_empty(rq))
@@ -2764,6 +2764,42 @@ vrdma_rq_ring_pop(struct vrdma_rq_ring *rq, struct vrdma_rq_entry *ent)
 	}
 	rq->head = (rq->head + 1) % rq->size;
 	rq->count--;
+	return 0;
+}
+
+/*
+ * Consume one receive buffer for a QP, preferring its bound SRQ.
+ *
+ * QPs created with is_srq share the SRQ ring; QPs without a binding
+ * (legacy flow) use their private rq_ring unchanged.
+ *
+ * Returns 0 with *out filled on success, -1 when no buffer is posted.
+ * When the SRQ depth drops to the armed srq_limit, limit_hits is
+ * bumped (IBV_SRQ_LIMIT-style accounting; the guest observes it via
+ * QUERY_SRQ because this backend has no async event channel).
+ */
+int
+vrdma_srq_consume(struct vrdma_dev *dev, struct vrdma_qp *qp,
+		  struct vrdma_rq_entry *out)
+{
+	struct vrdma_srq *srq;
+
+	if (!dev || !qp || !out)
+		return -1;
+	if (!qp->is_srq || qp->srq_handle >= VRDMA_MAX_SRQ)
+		return vrdma_rq_ring_pop(&qp->rq_ring, out);
+	srq = dev->srqs[qp->srq_handle];
+	if (!srq)
+		return vrdma_rq_ring_pop(&qp->rq_ring, out);
+	if (vrdma_rq_ring_pop(&srq->ring, out) != 0)
+		return -1;
+	if (srq->srq_limit && srq->ring.count <= srq->srq_limit) {
+		srq->limit_hits++;
+		RTE_LOG(INFO, VRDMA_DATA,
+			"SRQ_LIMIT srqn=%u remaining=%u limit=%u hits=%llu\n",
+			srq->srqn, srq->ring.count, srq->srq_limit,
+			(unsigned long long)srq->limit_hits);
+	}
 	return 0;
 }
 
@@ -5686,7 +5722,7 @@ vrdma_handle_send_message(struct vrdma_send_state *st)
 		return VRDMA_SEND_RES_DEFER;
 	}
 
-	if (vrdma_rq_ring_pop(&rqp->rq_ring, &rqe) != 0) {
+	if (vrdma_srq_consume(st->peer->dev, rqp, &rqe) != 0) {
 		if ((st->qp->sq_debug_seen & 0x3ffU) == 0)
 			RTE_LOG(WARNING, VRDMA_DATA,
 				"SEND rq empty: qpn=%u remote_qpn=%u\n",
@@ -5816,7 +5852,7 @@ vrdma_handle_rdma_write(struct vrdma_send_state *st)
 		struct vrdma_rq_entry rr;
 		struct vrdma_qp *rq = st->peer->dev->qps[st->qp->attr.dest_qp_num];
 
-		if (rq && vrdma_rq_ring_pop(&rq->rq_ring, &rr) == 0) {
+		if (rq && vrdma_srq_consume(st->peer->dev, rq, &rr) == 0) {
 			vrdma_build_cqe(&st->cqe, rr.wr_id,
 					VRDMA_WC_RECV_RDMA_WITH_IMM, 0, rq->qpn,
 					st->qp->qpn, VRDMA_WC_WITH_IMM,
@@ -6547,7 +6583,7 @@ vrdma_complete_remote_send(struct vrdma_dev *dev, struct vrdma_qp *qp,
 	if (wr->opcode == VRDMA_WR_SEND_WITH_INV)
 		recv_wc_flags |= VRDMA_WC_WITH_INV;
 
-	if (vrdma_rq_ring_pop(&qp->rq_ring, &rqe) != 0)
+	if (vrdma_srq_consume(dev, qp, &rqe) != 0)
 		return 1;
 
 	expected_len = wr->data_len;
@@ -7141,7 +7177,7 @@ vrdma_handle_remote_write_wr(struct vrdma_dev *dev, struct vrdma_qp *qp,
 	if (wr->opcode == VRDMA_WR_RDMA_WRITE_WITH_IMM) {
 		struct vrdma_rq_entry rr;
 
-		if (vrdma_rq_ring_pop(&qp->rq_ring, &rr) == 0) {
+		if (vrdma_srq_consume(dev, qp, &rr) == 0) {
 			vrdma_build_cqe(&cqe, rr.wr_id, VRDMA_WC_RECV_RDMA_WITH_IMM,
 					0, qp->qpn, wr->src_qpn, VRDMA_WC_WITH_IMM,
 					wr->imm_data, 0, status);

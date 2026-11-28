@@ -182,6 +182,13 @@ void vrdma_fill_default_config(struct virtio_rdma_config *cfg)
 	/* 0 keeps legacy per-QP VQ pairs; set VRDMA_NUM_DATA_QUEUES=2 for the multi-VQ experiment. */
 	*(uint32_t *)&cfg->reserved[VRDMA_CFG_NUM_DATA_QUEUES_OFF] =
 		rte_cpu_to_le_32(vrdma_default_num_data_queues());
+	/* SRQ software-emulation caps (0 = unpublished -> guest defaults). */
+	*(uint32_t *)&cfg->reserved[VRDMA_CFG_SRQ_MAX_SRQ_OFF] =
+		rte_cpu_to_le_32(VRDMA_MAX_SRQ);
+	*(uint32_t *)&cfg->reserved[VRDMA_CFG_SRQ_MAX_WR_OFF] =
+		rte_cpu_to_le_32(512);
+	*(uint32_t *)&cfg->reserved[VRDMA_CFG_SRQ_MAX_SGE_OFF] =
+		rte_cpu_to_le_32(16);
 }
 
 static struct vrdma_data_worker_cfg ml_workers[VRDMA_MAX_DATA_WORKERS];

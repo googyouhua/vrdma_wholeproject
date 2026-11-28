@@ -66,6 +66,16 @@ vrdma_ctrl_cmd_name(uint8_t cmd)
 		return "DEL_GID";
 	case VRDMA_CMD_REQ_NOTIFY_CQ:
 		return "REQ_NOTIFY_CQ";
+	case VRDMA_CMD_CREATE_SRQ:
+		return "CREATE_SRQ";
+	case VRDMA_CMD_MODIFY_SRQ:
+		return "MODIFY_SRQ";
+	case VRDMA_CMD_QUERY_SRQ:
+		return "QUERY_SRQ";
+	case VRDMA_CMD_DESTROY_SRQ:
+		return "DESTROY_SRQ";
+	case VRDMA_CMD_POST_SRQ_RECV:
+		return "POST_SRQ_RECV";
 	default:
 		return "UNKNOWN";
 	}
@@ -610,6 +620,15 @@ vrdma_qp_release(struct vrdma_dev *dev, uint32_t qpn, const char *reason,
 
 	vrdma_fabric_unregister_qp(qpn);
 	vrdma_data_invalidate_remote_target_cache(qpn);
+	if (qp->is_srq && qp->srq_handle < VRDMA_MAX_SRQ &&
+	    dev->srqs[qp->srq_handle] &&
+	    dev->srqs[qp->srq_handle]->qp_refcnt > 0) {
+		dev->srqs[qp->srq_handle]->qp_refcnt--;
+		RTE_LOG(INFO, VRDMA_CTRL,
+			"QP_RELEASE unbinds SRQ qpn=%u srqn=%u remaining_refcnt=%u\n",
+			qpn, qp->srq_handle,
+			dev->srqs[qp->srq_handle]->qp_refcnt);
+	}
 	rte_free(qp->rq_ring.entries);
 	rte_free(qp);
 	dev->qps[qpn] = NULL;
@@ -822,6 +841,24 @@ vrdma_handle_create_qp(struct vrdma_dev *dev, struct vrdma_ctrl_desc *cd)
 	if (qpn < 0)
 		return VRDMA_CTRL_ERR;
 
+	/*
+	 * SRQ binding (appended fields). Older guests send a shorter
+	 * CREATE_QP without is_srq/srq_handle; treat that as a private RQ.
+	 */
+	if (cd->in_len >= sizeof(*cmd) && cmd->is_srq) {
+		struct vrdma_srq *srq;
+
+		if (cmd->srq_handle >= VRDMA_MAX_SRQ ||
+		    !dev->srqs[cmd->srq_handle]) {
+			RTE_LOG(INFO, VRDMA_CTRL,
+				"CREATE_QP rejects unknown srq_handle=%u\n",
+				cmd->srq_handle);
+			return VRDMA_CTRL_ERR;
+		}
+		srq = dev->srqs[cmd->srq_handle];
+		(void)srq;
+	}
+
 	qp = rte_zmalloc("vrdma_qp", sizeof(*qp), 0);
 	if (!qp)
 		return VRDMA_CTRL_ERR;
@@ -833,6 +870,11 @@ vrdma_handle_create_qp(struct vrdma_dev *dev, struct vrdma_ctrl_desc *cd)
 	qp->sq_sig_type = cmd->sq_sig_type;
 	qp->send_cqn = cmd->send_cqn;
 	qp->recv_cqn = cmd->recv_cqn;
+	if (cd->in_len >= sizeof(*cmd) && cmd->is_srq) {
+		qp->is_srq = 1;
+		qp->srq_handle = cmd->srq_handle;
+		dev->srqs[cmd->srq_handle]->qp_refcnt++;
+	}
 	qp->sq_vq = vrdma_qp_sq_vq_id((uint32_t)qpn, &dev->cfg);
 	qp->rq_vq = vrdma_qp_rq_vq_id((uint32_t)qpn, &dev->cfg);
 	qp->is_user = cd->out_len > VRDMA_CREATE_QP_CORE_OUTLEN;
@@ -859,12 +901,12 @@ vrdma_handle_create_qp(struct vrdma_dev *dev, struct vrdma_ctrl_desc *cd)
 	dev->qp_active_mask |= 1U << qpn;
 	vrdma_refresh_qp_vqs(dev, qp, "create_qp");
 	RTE_LOG(INFO, VRDMA_CTRL,
-		"CREATE_QP qpn=%u inst=%llu type=%u send_cqn=%u recv_cqn=%u sq_vq=%u rq_vq=%u max_send_wr=%u max_recv_wr=%u max_send_sge=%u max_recv_sge=%u\n",
+		"CREATE_QP qpn=%u inst=%llu type=%u send_cqn=%u recv_cqn=%u sq_vq=%u rq_vq=%u max_send_wr=%u max_recv_wr=%u max_send_sge=%u max_recv_sge=%u is_srq=%u srq_handle=%u\n",
 		qp->qpn, (unsigned long long)qp->instance_id, qp->type,
 		qp->send_cqn, qp->recv_cqn,
 		qp->sq_vq, qp->rq_vq, qp->attr.cap.max_send_wr,
 		qp->attr.cap.max_recv_wr, qp->attr.cap.max_send_sge,
-		qp->attr.cap.max_recv_sge);
+		qp->attr.cap.max_recv_sge, qp->is_srq, qp->srq_handle);
 	vrdma_fabric_register_qp(dev, qpn);
 
 	rsp->qpn = qpn;
@@ -1347,6 +1389,192 @@ vrdma_handle_req_notify_cq(struct vrdma_dev *dev, struct vrdma_ctrl_desc *cd)
 	return VRDMA_CTRL_OK;
 }
 
+static int
+vrdma_handle_create_srq(struct vrdma_dev *dev, struct vrdma_ctrl_desc *cd)
+{
+	struct vrdma_cmd_create_srq *cmd = cd->in_buf;
+	struct vrdma_rsp_create_srq *rsp = cd->out_buf;
+	struct vrdma_srq *srq;
+	uint32_t ring_size;
+	int srqn;
+
+	if (!cmd || !rsp)
+		return VRDMA_CTRL_ERR;
+	if (cmd->pdn >= VRDMA_MAX_PD || !dev->pds[cmd->pdn])
+		return VRDMA_CTRL_ERR;
+	if (cmd->max_wr == 0 || cmd->max_sge == 0 ||
+	    cmd->max_sge > VRDMA_MAX_SGE)
+		return VRDMA_CTRL_ERR;
+
+	srqn = vrdma_alloc_id((void **)dev->srqs, VRDMA_MAX_SRQ);
+	if (srqn < 0)
+		return VRDMA_CTRL_ERR;
+
+	srq = rte_zmalloc("vrdma_srq", sizeof(*srq), 0);
+	if (!srq)
+		return VRDMA_CTRL_ERR;
+	ring_size = cmd->max_wr;
+	srq->ring.entries = rte_zmalloc("vrdma_srq_ring",
+					ring_size *
+					sizeof(struct vrdma_rq_entry), 0);
+	if (!srq->ring.entries) {
+		rte_free(srq);
+		return VRDMA_CTRL_ERR;
+	}
+	srq->srqn = srqn;
+	srq->pdn = cmd->pdn;
+	srq->max_wr = cmd->max_wr;
+	srq->max_sge = cmd->max_sge;
+	srq->srq_limit = cmd->srq_limit;
+	srq->ring.size = ring_size;
+	dev->srqs[srqn] = srq;
+	RTE_LOG(INFO, VRDMA_CTRL,
+		"CREATE_SRQ ok srqn=%d pdn=%u max_wr=%u max_sge=%u srq_limit=%u\n",
+		srqn, srq->pdn, srq->max_wr, srq->max_sge, srq->srq_limit);
+	rsp->srqn = srqn;
+	return VRDMA_CTRL_OK;
+}
+
+static int
+vrdma_handle_modify_srq(struct vrdma_dev *dev, struct vrdma_ctrl_desc *cd)
+{
+	struct vrdma_cmd_modify_srq *cmd = cd->in_buf;
+	struct vrdma_rsp_modify_srq *rsp = cd->out_buf;
+	struct vrdma_srq *srq;
+
+	if (!cmd || !rsp)
+		return VRDMA_CTRL_ERR;
+	if (cmd->attr_mask & ~(VRDMA_SRQ_ATTR_MAX_WR | VRDMA_SRQ_ATTR_LIMIT))
+		return VRDMA_CTRL_ERR;
+	if (cmd->srqn >= VRDMA_MAX_SRQ || !dev->srqs[cmd->srqn])
+		return VRDMA_CTRL_ERR;
+	srq = dev->srqs[cmd->srqn];
+
+	if (cmd->attr_mask & VRDMA_SRQ_ATTR_MAX_WR) {
+		if (cmd->max_wr == 0 || cmd->max_wr > 65536)
+			return VRDMA_CTRL_ERR;
+		if (cmd->max_wr != srq->max_wr) {
+			struct vrdma_rq_entry *entries;
+
+			/* Resizing with posted buffers would lose data. */
+			if (srq->ring.count != 0)
+				return VRDMA_CTRL_ERR;
+			entries = rte_zmalloc("vrdma_srq_ring",
+					      cmd->max_wr *
+					      sizeof(struct vrdma_rq_entry), 0);
+			if (!entries)
+				return VRDMA_CTRL_ERR;
+			rte_free(srq->ring.entries);
+			srq->ring.entries = entries;
+			srq->ring.size = cmd->max_wr;
+			srq->ring.head = 0;
+			srq->ring.tail = 0;
+			srq->max_wr = cmd->max_wr;
+		}
+	}
+	/* Arm the IBV_SRQ_LIMIT threshold. */
+	if (cmd->attr_mask & VRDMA_SRQ_ATTR_LIMIT)
+		srq->srq_limit = cmd->srq_limit;
+
+	RTE_LOG(INFO, VRDMA_CTRL,
+		"MODIFY_SRQ ok srqn=%u mask=0x%x max_wr=%u srq_limit=%u\n",
+		srq->srqn, cmd->attr_mask, srq->max_wr, srq->srq_limit);
+	rsp->srqn = srq->srqn;
+	return VRDMA_CTRL_OK;
+}
+
+static int
+vrdma_handle_query_srq(struct vrdma_dev *dev, struct vrdma_ctrl_desc *cd)
+{
+	struct vrdma_cmd_query_srq *cmd = cd->in_buf;
+	struct vrdma_rsp_query_srq *rsp = cd->out_buf;
+	struct vrdma_srq *srq;
+
+	if (!cmd || !rsp)
+		return VRDMA_CTRL_ERR;
+	if (cmd->srqn >= VRDMA_MAX_SRQ || !dev->srqs[cmd->srqn])
+		return VRDMA_CTRL_ERR;
+	srq = dev->srqs[cmd->srqn];
+	rsp->max_wr = srq->max_wr;
+	rsp->max_sge = srq->max_sge;
+	rsp->srq_limit = srq->srq_limit;
+	return VRDMA_CTRL_OK;
+}
+
+static int
+vrdma_handle_destroy_srq(struct vrdma_dev *dev, struct vrdma_ctrl_desc *cd)
+{
+	struct vrdma_cmd_destroy_srq *cmd = cd->in_buf;
+	struct vrdma_srq *srq;
+
+	if (!cmd)
+		return VRDMA_CTRL_ERR;
+	if (cmd->srqn >= VRDMA_MAX_SRQ || !dev->srqs[cmd->srqn])
+		return VRDMA_CTRL_ERR;
+	srq = dev->srqs[cmd->srqn];
+	if (srq->qp_refcnt > 0) {
+		RTE_LOG(INFO, VRDMA_CTRL,
+			"DESTROY_SRQ busy srqn=%u qp_refcnt=%u\n",
+			srq->srqn, srq->qp_refcnt);
+		return VRDMA_CTRL_ERR;
+	}
+	RTE_LOG(INFO, VRDMA_CTRL,
+		"DESTROY_SRQ srqn=%u limit_hits=%llu\n",
+		srq->srqn, (unsigned long long)srq->limit_hits);
+	rte_free(srq->ring.entries);
+	rte_free(srq);
+	dev->srqs[cmd->srqn] = NULL;
+	return VRDMA_CTRL_OK;
+}
+
+static int
+vrdma_handle_post_srq_recv(struct vrdma_dev *dev, struct vrdma_ctrl_desc *cd)
+{
+	struct vrdma_cmd_post_srq_recv *hdr = cd->in_buf;
+	struct vrdma_srq *srq;
+	struct vrdma_rq_entry ent;
+	const struct vrdma_sge *sge;
+	uint32_t i;
+	uint64_t expect_len;
+
+	if (!hdr)
+		return VRDMA_CTRL_ERR;
+	if (cd->in_len < sizeof(*hdr))
+		return VRDMA_CTRL_ERR;
+	if (hdr->srqn >= VRDMA_MAX_SRQ || !dev->srqs[hdr->srqn])
+		return VRDMA_CTRL_ERR;
+	srq = dev->srqs[hdr->srqn];
+	if (hdr->num_sge == 0 || hdr->num_sge > srq->max_sge ||
+	    hdr->num_sge > VRDMA_MAX_SGE)
+		return VRDMA_CTRL_ERR;
+	expect_len = sizeof(*hdr) +
+		     (uint64_t)hdr->num_sge * sizeof(struct vrdma_sge);
+	if (cd->in_len < expect_len)
+		return VRDMA_CTRL_ERR;
+
+	memset(&ent, 0, sizeof(ent));
+	ent.wr_id = hdr->wr_id;
+	ent.num_sge = hdr->num_sge;
+	sge = (const struct vrdma_sge *)((const uint8_t *)hdr + sizeof(*hdr));
+	for (i = 0; i < hdr->num_sge; i++) {
+		if (sge[i].length == 0)
+			return VRDMA_CTRL_ERR;
+		ent.sge[i].addr = sge[i].addr;
+		ent.sge[i].length = sge[i].length;
+		ent.sge[i].lkey = sge[i].lkey;
+		ent.total_len += sge[i].length;
+	}
+	ent.iovcnt = 0;
+
+	if (vrdma_rq_ring_push(&srq->ring, &ent) != 0) {
+		RTE_LOG(INFO, VRDMA_CTRL,
+			"POST_SRQ_RECV ring full srqn=%u count=%u\n",
+			srq->srqn, srq->ring.count);
+		return VRDMA_CTRL_ERR;
+	}
+	return VRDMA_CTRL_OK;
+}
+
 static bool
 vrdma_ctrl_vq_lazy_enable(struct vrdma_dev *dev)
 {
@@ -1474,6 +1702,21 @@ int vrdma_ctrl_process(struct vrdma_dev *dev)
 			break;
 		case VRDMA_CMD_REQ_NOTIFY_CQ:
 			status = vrdma_handle_req_notify_cq(dev, &cd);
+			break;
+		case VRDMA_CMD_CREATE_SRQ:
+			status = vrdma_handle_create_srq(dev, &cd);
+			break;
+		case VRDMA_CMD_MODIFY_SRQ:
+			status = vrdma_handle_modify_srq(dev, &cd);
+			break;
+		case VRDMA_CMD_QUERY_SRQ:
+			status = vrdma_handle_query_srq(dev, &cd);
+			break;
+		case VRDMA_CMD_DESTROY_SRQ:
+			status = vrdma_handle_destroy_srq(dev, &cd);
+			break;
+		case VRDMA_CMD_POST_SRQ_RECV:
+			status = vrdma_handle_post_srq_recv(dev, &cd);
 			break;
 		default:
 			status = VRDMA_CTRL_ERR;

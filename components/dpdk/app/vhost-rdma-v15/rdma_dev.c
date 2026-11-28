@@ -88,6 +88,13 @@ void vrdma_dev_remove(int vid)
 			dev->pds[i] = NULL;
 		}
 	}
+	for (i = 0; i < VRDMA_MAX_SRQ; i++) {
+		if (dev->srqs[i]) {
+			rte_free(dev->srqs[i]->ring.entries);
+			rte_free(dev->srqs[i]);
+			dev->srqs[i] = NULL;
+		}
+	}
 	for (i = 0; i < VRDMA_MAX_MR; i++) {
 		if (dev->mrs[i]) {
 			rte_free(dev->mrs[i]->pages);
