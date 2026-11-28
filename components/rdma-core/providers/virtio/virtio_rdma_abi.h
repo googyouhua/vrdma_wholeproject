@@ -45,4 +45,6 @@ DECLARE_DRV_CMD(uvirtio_rdma_create_cq, IB_USER_VERBS_CMD_CREATE_CQ,
 		empty, virtio_rdma_create_cq_uresp);
 DECLARE_DRV_CMD(uvirtio_rdma_create_qp, IB_USER_VERBS_CMD_CREATE_QP,
 		empty, virtio_rdma_create_qp_uresp);
+DECLARE_DRV_CMD(uvirtio_rdma_create_srq, IB_USER_VERBS_CMD_CREATE_SRQ,
+		empty, virtio_rdma_create_srq_uresp);
 #endif

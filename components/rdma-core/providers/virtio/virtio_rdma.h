@@ -96,6 +96,14 @@ struct virtio_rdma_ah {
     struct virtio_rdma_av av;
 };
 
+struct virtio_rdma_srq {
+    struct verbs_srq	verbs_srq;
+
+    uint32_t srqn;
+    uint32_t max_wr;
+    uint32_t max_sge;
+};
+
 inline struct virtio_rdma_device* to_vdev(struct ibv_device* ibv_dev) {
     return container_of(ibv_dev, struct virtio_rdma_device, ibv_dev.device);
 }
@@ -118,6 +126,10 @@ inline struct virtio_rdma_qp* to_vqp(struct ibv_qp* ibv_qp) {
 
 inline struct virtio_rdma_ah* to_vah(struct ibv_ah* ibv_ah) {
     return container_of(ibv_ah, struct virtio_rdma_ah, ibv_ah);
+}
+
+inline struct virtio_rdma_srq* to_vsrq(struct ibv_srq* ibv_srq) {
+    return container_of(ibv_srq, struct virtio_rdma_srq, verbs_srq.srq);
 }
 
 #endif

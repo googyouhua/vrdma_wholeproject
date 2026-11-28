@@ -53,7 +53,39 @@ struct virtio_rdma_config {
     __le16         max_pkeys;
     uint8_t        local_ca_ack_delay;
 
-    uint8_t           reserved[64]; /* [8..11]=le32 num_data_queues */
+    uint8_t        reserved[64]; /* [8..11]=le32 num_data_queues */
 } QEMU_PACKED;
+
+/*
+ * Shared Receive Queue (SRQ) transport extensions.
+ *
+ * The virtio-rdma config space has no dedicated SRQ capability words;
+ * hosts that support SRQ publish software-emulation caps in reserved[]:
+ *   reserved[12..15] = le32 max_srq      (default 512)
+ *   reserved[16..19] = le32 max_srq_wr   (default 512)
+ *   reserved[20..23] = le32 max_srq_sge  (default 1)
+ * A zero value means "not published" and the guest falls back to the
+ * defaults above, keeping backward compatibility with older backends.
+ *
+ * Control commands (guest -> host, control virtqueue) mirror the kernel
+ * enum vrdma_verbs_cmd numbering so QEMU/DPDK backends stay in sync:
+ *   19 = CREATE_SRQ, 20 = MODIFY_SRQ, 21 = QUERY_SRQ,
+ *   22 = DESTROY_SRQ, 23 = POST_SRQ_RECV.
+ */
+#define VIRTIO_RDMA_SRQ_RSV_MAX_SRQ_OFF		12
+#define VIRTIO_RDMA_SRQ_RSV_MAX_WR_OFF		16
+#define VIRTIO_RDMA_SRQ_RSV_MAX_SGE_OFF		20
+
+#define VIRTIO_RDMA_DEFAULT_MAX_SRQ		512
+#define VIRTIO_RDMA_DEFAULT_MAX_SRQ_WR		512
+#define VIRTIO_RDMA_DEFAULT_MAX_SRQ_SGE		1
+
+enum virtio_rdma_srq_cmd {
+	VIRTIO_RDMA_CMD_CREATE_SRQ = 19,
+	VIRTIO_RDMA_CMD_MODIFY_SRQ = 20,
+	VIRTIO_RDMA_CMD_QUERY_SRQ = 21,
+	VIRTIO_RDMA_CMD_DESTROY_SRQ = 22,
+	VIRTIO_RDMA_CMD_POST_SRQ_RECV = 23,
+};
 
 #endif

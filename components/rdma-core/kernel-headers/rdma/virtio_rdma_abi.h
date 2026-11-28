@@ -80,6 +80,12 @@ struct virtio_rdma_create_cq_uresp {
     int num_cvqe;
 };
 
+struct virtio_rdma_create_srq_uresp {
+    __u32 srqn;
+    __u32 max_wr;
+    __u32 max_sge;
+};
+
 struct virtio_rdma_cqe {
 	__u64		wr_id;
 	__u32 status;

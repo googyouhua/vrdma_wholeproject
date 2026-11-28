@@ -808,6 +808,10 @@ static struct ibv_qp* virtio_rdma_create_qp (struct ibv_pd *pd,
 	if (virtio_rdma_provider_debug())
 		fprintf(stderr, "virtio_rdma: qp size %d %d\n",
 			attr->cap.max_send_wr, attr->cap.max_recv_wr);
+	if (attr->srq && virtio_rdma_provider_debug())
+		fprintf(stderr,
+			"virtio_rdma: create_qp binds shared SRQ (srq=%p); backend carries the srq handle, private RQ mapping kept for compatibility\n",
+			(void *)attr->srq);
 	rc = ibv_cmd_create_qp(pd, &qp->ibv_qp.qp, attr,
 			       NULL, 0, &resp.ibv_resp, sizeof(resp));
 	if (rc) {
@@ -1615,6 +1619,96 @@ static int virtio_rdma_destroy_ah(struct ibv_ah *ah)
 	return 0;
 }
 
+static struct ibv_srq *virtio_rdma_create_srq(struct ibv_pd *pd,
+					      struct ibv_srq_init_attr *attr)
+{
+	struct virtio_rdma_srq *srq;
+	struct uvirtio_rdma_create_srq_resp resp;
+	int rc;
+
+	srq = calloc(1, sizeof(*srq));
+	if (!srq)
+		return NULL;
+
+	rc = ibv_cmd_create_srq(pd, &srq->verbs_srq, attr, NULL, 0,
+				&resp.ibv_resp, sizeof(resp));
+	if (rc) {
+		if (virtio_rdma_provider_debug())
+			fprintf(stderr,
+				"virtio_rdma: create_srq failed: %d\n", rc);
+		free(srq);
+		return NULL;
+	}
+
+	srq->srqn = resp.srqn;
+	srq->max_wr = resp.max_wr;
+	srq->max_sge = resp.max_sge;
+	if (virtio_rdma_provider_debug())
+		fprintf(stderr,
+			"virtio_rdma: create_srq ok srqn=%u max_wr=%u max_sge=%u\n",
+			srq->srqn, srq->max_wr, srq->max_sge);
+	return &srq->verbs_srq.srq;
+}
+
+static int virtio_rdma_modify_srq(struct ibv_srq *ibsrq,
+				  struct ibv_srq_attr *attr, int attr_mask)
+{
+	int ret;
+
+	if (virtio_rdma_provider_debug())
+		fprintf(stderr,
+			"virtio_rdma: modify_srq srqn=%u attr_mask=0x%x max_wr=%u srq_limit=%u\n",
+			to_vsrq(ibsrq)->srqn, attr_mask, attr->max_wr,
+			attr->srq_limit);
+
+	ret = ibv_cmd_modify_srq(ibsrq, attr, attr_mask, NULL, 0);
+	if (virtio_rdma_provider_debug())
+		fprintf(stderr,
+			"virtio_rdma: modify_srq done srqn=%u ret=%d\n",
+			to_vsrq(ibsrq)->srqn, ret);
+	return ret;
+}
+
+static int virtio_rdma_query_srq(struct ibv_srq *ibsrq,
+				 struct ibv_srq_attr *attr)
+{
+	int ret;
+
+	ret = ibv_cmd_query_srq(ibsrq, attr, NULL, 0);
+	if (virtio_rdma_provider_debug())
+		fprintf(stderr,
+			"virtio_rdma: query_srq srqn=%u ret=%d max_wr=%u max_sge=%u srq_limit=%u\n",
+			to_vsrq(ibsrq)->srqn, ret, attr->max_wr,
+			attr->max_sge, attr->srq_limit);
+	return ret;
+}
+
+static int virtio_rdma_destroy_srq(struct ibv_srq *ibsrq)
+{
+	struct virtio_rdma_srq *srq = to_vsrq(ibsrq);
+	int rc;
+
+	rc = ibv_cmd_destroy_srq(ibsrq);
+	if (rc)
+		return rc;
+
+	free(srq);
+	return 0;
+}
+
+static int virtio_rdma_post_srq_recv(struct ibv_srq *ibsrq,
+				     struct ibv_recv_wr *wr,
+				     struct ibv_recv_wr **bad_wr)
+{
+	if (virtio_rdma_provider_debug())
+		fprintf(stderr,
+			"virtio_rdma: post_srq_recv srqn=%u wr_id=0x%llx num_sge=%d\n",
+			to_vsrq(ibsrq)->srqn,
+			wr ? (unsigned long long)wr->wr_id : 0ULL,
+			wr ? wr->num_sge : 0);
+	return ibv_cmd_post_srq_recv(ibsrq, wr, bad_wr);
+}
+
 static const struct verbs_context_ops virtio_rdma_ctx_ops = {
 	.query_device_ex = virtio_rdma_query_device,
 	.query_port = virtio_rdma_query_port,
@@ -1628,11 +1722,11 @@ static const struct verbs_context_ops virtio_rdma_ctx_ops = {
 	.req_notify_cq = ibv_cmd_req_notify_cq,
 	.destroy_cq = virtio_rdma_destroy_cq,
 
-	// .create_srq = virtio_rdma_create_srq,
-	// .modify_srq = virtio_rdma_modify_srq,
-	// .query_srq = virtio_rdma_query_srq,
-	// .destroy_srq = virtio_rdma_destroy_srq,
-	// .post_srq_recv = virtio_rdma_post_srq_recv,
+	.create_srq = virtio_rdma_create_srq,
+	.modify_srq = virtio_rdma_modify_srq,
+	.query_srq = virtio_rdma_query_srq,
+	.destroy_srq = virtio_rdma_destroy_srq,
+	.post_srq_recv = virtio_rdma_post_srq_recv,
 
 	.create_qp = virtio_rdma_create_qp,
 	.query_qp = virtio_rdma_query_qp,
