@@ -109,6 +109,11 @@ enum vrdma_verbs_cmd {
 	VIRTIO_RDMA_CMD_ADD_GID,
 	VIRTIO_RDMA_CMD_DEL_GID,
 	VIRTIO_RDMA_CMD_REQ_NOTIFY_CQ,
+	VIRTIO_RDMA_CMD_CREATE_SRQ,
+	VIRTIO_RDMA_CMD_MODIFY_SRQ,
+	VIRTIO_RDMA_CMD_QUERY_SRQ,
+	VIRTIO_RDMA_CMD_DESTROY_SRQ,
+	VIRTIO_RDMA_CMD_POST_SRQ_RECV,
 };
 
 struct vrdma_cmd_query_port {
@@ -158,6 +163,20 @@ struct vrdma_cmd_create_qp {
     __u32 recv_cqn;
 
 	__u32 max_inline_data;
+
+	/*
+	 * Shared Receive Queue binding. Zero for a QP with a private
+	 * receive queue (legacy behaviour, unchanged). Non-zero is_srq
+	 * means the QP consumes buffers from the SRQ identified by
+	 * srq_handle, so max_recv_wr/max_recv_sge are ignored by the
+	 * backend; multiple QPs may reference the same srq_handle.
+	 *
+	 * Appended at the end so older backends (smaller in_len) keep
+	 * working: a short CREATE_QP is treated as is_srq == 0.
+	 */
+	__u8 is_srq;
+	__u8 reserved[3];
+	__u32 srq_handle;
 };
 
 struct vrdma_rsp_create_qp {
@@ -260,6 +279,70 @@ struct vrdma_cmd_req_notify {
 	__u32 flags;
 };
 
+/*
+ * Shared Receive Queue (SRQ) verbs. Layout mirrors the QEMU
+ * rdma_rm_alloc_srq() reference backend (pd, max_wr, max_sge,
+ * srq_limit) and the DPDK vhost backend software emulation.
+ */
+
+/* Default SRQ limits advertised when the host config carries no SRQ fields. */
+#define VRDMA_DEFAULT_MAX_SRQ		512
+#define VRDMA_DEFAULT_MAX_SRQ_WR	512
+#define VRDMA_DEFAULT_MAX_SRQ_SGE	1
+
+/* Reserved-tail offsets (see vrdma_config.reserved_tail) for SRQ caps. */
+#define VRDMA_CFG_SRQ_MAX_SRQ_OFF	12
+#define VRDMA_CFG_SRQ_MAX_WR_OFF	16
+#define VRDMA_CFG_SRQ_MAX_SGE_OFF	20
+
+struct vrdma_cmd_create_srq {
+	__u32 pdn;
+	__u32 max_wr;
+	__u32 max_sge;
+	__u32 srq_limit;
+};
+
+struct vrdma_rsp_create_srq {
+	__u32 srqn;
+};
+
+struct vrdma_cmd_modify_srq {
+	__u32 srqn;
+	__u32 attr_mask;
+	__u32 max_wr;
+	__u32 srq_limit;
+};
+
+struct vrdma_rsp_modify_srq {
+	__u32 srqn;
+};
+
+struct vrdma_cmd_query_srq {
+	__u32 srqn;
+};
+
+struct vrdma_rsp_query_srq {
+	__u32 max_wr;
+	__u32 max_sge;
+	__u32 srq_limit;
+};
+
+struct vrdma_cmd_destroy_srq {
+	__u32 srqn;
+};
+
+/*
+ * Post buffers to an SRQ. The SGEs follow the fixed header inline
+ * (num_sge entries of struct vrdma_sge) so a single control message
+ * carries the whole receive WR.
+ */
+struct vrdma_cmd_post_srq_recv {
+	__u32 srqn;
+	__u32 num_sge;
+	__u64 wr_id;
+	struct vrdma_sge sge[];
+};
+
 struct vrdma_rsp_req_notify {
 	__u32 missed;
 };
@@ -340,6 +423,14 @@ int vrdma_dealloc_pd(struct ib_pd *ibpd, struct ib_udata *udata);
 int vrdma_create_qp(struct ib_qp *ibqp, struct ib_qp_init_attr *attr,
 		    struct ib_udata *udata);
 int vrdma_destroy_qp(struct ib_qp *ibqp, struct ib_udata *udata);
+int vrdma_create_srq(struct ib_srq *ibsrq, struct ib_srq_init_attr *attr,
+		     struct ib_udata *udata);
+int vrdma_modify_srq(struct ib_srq *ibsrq, struct ib_srq_attr *attr,
+		     enum ib_srq_attr_mask attr_mask, struct ib_udata *udata);
+int vrdma_query_srq(struct ib_srq *ibsrq, struct ib_srq_attr *attr);
+int vrdma_destroy_srq(struct ib_srq *ibsrq, struct ib_udata *udata);
+int vrdma_post_srq_recv(struct ib_srq *ibsrq, const struct ib_recv_wr *wr,
+			const struct ib_recv_wr **bad_wr);
 int vrdma_modify_port(struct ib_device *ibdev, u32 port, int mask,
 		      struct ib_port_modify *props);
 int vrdma_modify_qp(struct ib_qp *ibqp, struct ib_qp_attr *attr,

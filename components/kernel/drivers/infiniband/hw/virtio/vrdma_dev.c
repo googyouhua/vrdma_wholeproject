@@ -72,7 +72,25 @@ static void init_device_attr(struct vrdma_dev *rdev)
 	attr->device_cap_flags = le64_to_cpu(cfg.device_cap_flags);
 	attr->max_send_sge = le32_to_cpu(cfg.max_send_sge);
 	attr->max_recv_sge = le32_to_cpu(cfg.max_recv_sge);
-	attr->max_srq_sge = attr->max_send_sge; /* unless SRQ supported */
+	/*
+	 * SRQ caps: parsed from reserved_tail when the host provides them
+	 * (see VRDMA_CFG_SRQ_*_OFF), otherwise software-emulation defaults.
+	 * Zero from an older host means "not provided", not "zero support".
+	 */
+	attr->max_srq = le32_to_cpu(
+		*(__le32 *)&cfg.reserved_tail[VRDMA_CFG_SRQ_MAX_SRQ_OFF]);
+	attr->max_srq_wr = le32_to_cpu(
+		*(__le32 *)&cfg.reserved_tail[VRDMA_CFG_SRQ_MAX_WR_OFF]);
+	attr->max_srq_sge = le32_to_cpu(
+		*(__le32 *)&cfg.reserved_tail[VRDMA_CFG_SRQ_MAX_SGE_OFF]);
+	if (!attr->max_srq)
+		attr->max_srq = VRDMA_DEFAULT_MAX_SRQ;
+	if (!attr->max_srq_wr)
+		attr->max_srq_wr = VRDMA_DEFAULT_MAX_SRQ_WR;
+	if (!attr->max_srq_sge)
+		attr->max_srq_sge = attr->max_recv_sge ?
+				    attr->max_recv_sge :
+				    VRDMA_DEFAULT_MAX_SRQ_SGE;
 	attr->max_sge_rd = le32_to_cpu(cfg.max_sge_rd);
 	attr->max_cq = le32_to_cpu(cfg.max_cq);
 	attr->max_cqe = le32_to_cpu(cfg.max_cqe);
@@ -113,7 +131,7 @@ int vrdma_init_device(struct vrdma_dev *dev)
     /* Initialize device attributes */
     init_device_attr(dev);
     max_cq = dev->attr.max_cq;
-    max_qp = dev->attr.max_qp; /* SRQ not supported, so ignored */
+    max_qp = dev->attr.max_qp;
 
     {
         struct vrdma_config cfg;

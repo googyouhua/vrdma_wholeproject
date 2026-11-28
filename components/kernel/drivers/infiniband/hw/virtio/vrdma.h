@@ -67,6 +67,7 @@ struct vrdma_dev {
 	atomic_t num_qp;
 	atomic_t num_cq;
 	atomic_t num_ah;
+	atomic_t num_srq;
 
 	/* Pending mmaps from userspace */
 	struct list_head pending_mmaps;

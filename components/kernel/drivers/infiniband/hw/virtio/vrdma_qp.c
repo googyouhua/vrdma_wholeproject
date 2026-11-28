@@ -148,10 +148,12 @@ int vrdma_create_qp(struct ib_qp *ibqp, struct ib_qp_init_attr *attr,
 	struct vrdma_qp *vqp = to_vqp(ibqp);
 	int rc, vqn;
 	int ret = 0;
+	bool bind_srq = !!attr->srq;
+	struct vrdma_srq *vsrq = bind_srq ? to_vsrq(attr->srq) : NULL;
 
-	if (attr->srq) {
-		dev_err(&vdev->vdev->dev, "SRQ is not supported\n");
-		return -EOPNOTSUPP;
+	if (bind_srq && !vsrq) {
+		dev_err(&vdev->vdev->dev, "invalid SRQ binding\n");
+		return -EINVAL;
 	}
 
 	if (!atomic_add_unless(&vdev->num_qp, 1, vdev->ib_dev.attrs.max_qp)) {
@@ -191,6 +193,13 @@ int vrdma_create_qp(struct ib_qp *ibqp, struct ib_qp_init_attr *attr,
 	cmd->max_recv_sge = attr->cap.max_recv_sge;
 	cmd->recv_cqn = to_vcq(attr->recv_cq)->cq_handle;
 	cmd->max_inline_data = attr->cap.max_inline_data;
+	if (bind_srq) {
+		cmd->is_srq = 1;
+		cmd->srq_handle = vsrq->srq_handle;
+		dev_dbg(&vdev->vdev->dev,
+			"QP binds SRQ srqn=%u (shared recv queue)\n",
+			vsrq->srq_handle);
+	}
 
 	sg_init_one(&in_sgs, cmd, sizeof(*cmd));
 	sg_init_one(&out_sgs, rsp, udata ? sizeof(struct vrdma_rsp_create_qp_user) :
@@ -694,4 +703,306 @@ int vrdma_req_notify_cq(struct ib_cq *ibcq, enum ib_cq_notify_flags flags)
 		return -EOPNOTSUPP;
 
 	return 0;
+}
+
+/*
+ * Shared Receive Queue (SRQ) verbs.
+ *
+ * An SRQ is created once and may be shared by multiple QPs: each QP
+ * created with ib_qp_init_attr.srq references the SRQ handle, and
+ * buffers posted with vrdma_post_srq_recv() are consumed by any of
+ * the bound QPs on incoming traffic. QPs without attr->srq keep the
+ * legacy private-RQ flow unchanged.
+ */
+
+int vrdma_create_srq(struct ib_srq *ibsrq, struct ib_srq_init_attr *attr,
+		     struct ib_udata *udata)
+{
+	struct vrdma_dev *vdev = to_vdev(ibsrq->device);
+	struct vrdma_srq *vsrq = to_vsrq(ibsrq);
+	struct vrdma_cmd_create_srq *cmd;
+	struct vrdma_rsp_create_srq *rsp;
+	struct scatterlist in_sgs, out_sgs;
+	int rc;
+	int ret = 0;
+
+	if (attr->attr.max_wr > vdev->attr.max_srq_wr) {
+		dev_dbg(&vdev->vdev->dev, "exceeded max_srq_wr (%u)\n",
+			vdev->attr.max_srq_wr);
+		return -EINVAL;
+	}
+	if (attr->attr.max_sge > vdev->attr.max_srq_sge) {
+		dev_dbg(&vdev->vdev->dev, "exceeded max_srq_sge (%u)\n",
+			vdev->attr.max_srq_sge);
+		return -EINVAL;
+	}
+
+	if (!atomic_add_unless(&vdev->num_srq, 1, vdev->attr.max_srq)) {
+		dev_dbg(&vdev->vdev->dev, "exceeded max_srq (%u)\n",
+			vdev->attr.max_srq);
+		return -ENOMEM;
+	}
+
+	cmd = kzalloc(sizeof(*cmd), GFP_KERNEL);
+	if (!cmd) {
+		ret = -ENOMEM;
+		goto err_alloc_cmd;
+	}
+
+	rsp = kzalloc(sizeof(*rsp), GFP_KERNEL);
+	if (!rsp) {
+		ret = -ENOMEM;
+		goto err_alloc_rsp;
+	}
+
+	cmd->pdn = to_vpd(ibsrq->pd)->pd_handle;
+	cmd->max_wr = attr->attr.max_wr;
+	cmd->max_sge = attr->attr.max_sge;
+	cmd->srq_limit = attr->attr.srq_limit;
+
+	sg_init_one(&in_sgs, cmd, sizeof(*cmd));
+	sg_init_one(&out_sgs, rsp, sizeof(*rsp));
+
+	rc = vrdma_exec_verbs_cmd(vdev, VIRTIO_RDMA_CMD_CREATE_SRQ,
+				  &in_sgs, &out_sgs);
+	if (rc) {
+		dev_err(&vdev->vdev->dev, "CREATE_SRQ cmd failed: %d\n", rc);
+		ret = -EIO;
+		goto err_exec_cmd;
+	}
+
+	vsrq->srq_handle = rsp->srqn;
+	vsrq->pdn = cmd->pdn;
+	vsrq->max_wr = attr->attr.max_wr;
+	vsrq->max_sge = attr->attr.max_sge;
+	vsrq->srq_limit = attr->attr.srq_limit;
+
+	if (udata) {
+		struct vrdma_create_srq_uresp uresp = {
+			.srq_handle = vsrq->srq_handle,
+			.max_wr = vsrq->max_wr,
+			.max_sge = vsrq->max_sge,
+		};
+
+		if (udata->outlen < sizeof(uresp)) {
+			dev_dbg(&vdev->vdev->dev,
+				"user outlen too small: %zu < %zu\n",
+				udata->outlen, sizeof(uresp));
+			ret = -EINVAL;
+			goto err_copy_udata;
+		}
+		rc = ib_copy_to_udata(udata, &uresp, sizeof(uresp));
+		if (rc) {
+			dev_err(&vdev->vdev->dev,
+				"failed to copy SRQ udata to userspace\n");
+			ret = rc;
+			goto err_copy_udata;
+		}
+	}
+
+	kfree(cmd);
+	kfree(rsp);
+	return 0;
+
+err_copy_udata:
+err_exec_cmd:
+	kfree(rsp);
+
+err_alloc_rsp:
+	kfree(cmd);
+
+err_alloc_cmd:
+	atomic_dec(&vdev->num_srq);
+	return ret;
+}
+
+int vrdma_destroy_srq(struct ib_srq *ibsrq, struct ib_udata *udata)
+{
+	struct vrdma_dev *vdev = to_vdev(ibsrq->device);
+	struct vrdma_srq *vsrq = to_vsrq(ibsrq);
+	struct vrdma_cmd_destroy_srq *cmd;
+	struct scatterlist in;
+	int rc = 0;
+
+	(void)udata;
+
+	cmd = kzalloc(sizeof(*cmd), GFP_KERNEL);
+	if (cmd) {
+		cmd->srqn = vsrq->srq_handle;
+		sg_init_one(&in, cmd, sizeof(*cmd));
+
+		rc = vrdma_exec_verbs_cmd(vdev, VIRTIO_RDMA_CMD_DESTROY_SRQ,
+					  &in, NULL);
+		if (rc)
+			dev_warn(&vdev->vdev->dev,
+				 "DESTROY_SRQ failed for srqn=%u: %d; freeing local SRQ anyway\n",
+				 vsrq->srq_handle, rc);
+	} else {
+		dev_warn(&vdev->vdev->dev,
+			 "DESTROY_SRQ cmd alloc failed for srqn=%u; freeing local SRQ anyway\n",
+			 vsrq->srq_handle);
+	}
+
+	atomic_dec(&vdev->num_srq);
+
+	kfree(cmd);
+	return 0;
+}
+
+int vrdma_modify_srq(struct ib_srq *ibsrq, struct ib_srq_attr *attr,
+		     enum ib_srq_attr_mask attr_mask, struct ib_udata *udata)
+{
+	struct vrdma_dev *vdev = to_vdev(ibsrq->device);
+	struct vrdma_srq *vsrq = to_vsrq(ibsrq);
+	struct vrdma_cmd_modify_srq *cmd;
+	struct vrdma_rsp_modify_srq *rsp;
+	struct scatterlist in, out;
+	int rc;
+
+	(void)udata;
+
+	if (attr_mask & ~(IB_SRQ_MAX_WR | IB_SRQ_LIMIT))
+		return -EOPNOTSUPP;
+
+	if ((attr_mask & IB_SRQ_MAX_WR) && attr->max_wr > vdev->attr.max_srq_wr)
+		return -EINVAL;
+
+	cmd = kzalloc(sizeof(*cmd), GFP_KERNEL);
+	if (!cmd)
+		return -ENOMEM;
+
+	rsp = kzalloc(sizeof(*rsp), GFP_KERNEL);
+	if (!rsp) {
+		kfree(cmd);
+		return -ENOMEM;
+	}
+
+	cmd->srqn = vsrq->srq_handle;
+	cmd->attr_mask = attr_mask;
+	if (attr_mask & IB_SRQ_MAX_WR)
+		cmd->max_wr = attr->max_wr;
+	else
+		cmd->max_wr = vsrq->max_wr;
+	/* Arm the IBV_SRQ_LIMIT event threshold. */
+	if (attr_mask & IB_SRQ_LIMIT)
+		cmd->srq_limit = attr->srq_limit;
+	else
+		cmd->srq_limit = vsrq->srq_limit;
+
+	sg_init_one(&in, cmd, sizeof(*cmd));
+	sg_init_one(&out, rsp, sizeof(*rsp));
+
+	rc = vrdma_exec_verbs_cmd(vdev, VIRTIO_RDMA_CMD_MODIFY_SRQ, &in, &out);
+	if (rc) {
+		dev_err(&vdev->vdev->dev,
+			"VIRTIO_RDMA_CMD_MODIFY_SRQ failed: srqn=0x%x, err=%d\n",
+			cmd->srqn, rc);
+		goto out_free;
+	}
+
+	if (attr_mask & IB_SRQ_MAX_WR)
+		vsrq->max_wr = attr->max_wr;
+	if (attr_mask & IB_SRQ_LIMIT)
+		vsrq->srq_limit = attr->srq_limit;
+
+out_free:
+	kfree(rsp);
+	kfree(cmd);
+	return rc;
+}
+
+int vrdma_query_srq(struct ib_srq *ibsrq, struct ib_srq_attr *attr)
+{
+	struct vrdma_srq *vsrq = to_vsrq(ibsrq);
+	struct vrdma_dev *vdev = to_vdev(ibsrq->device);
+	struct vrdma_cmd_query_srq *cmd;
+	struct vrdma_rsp_query_srq *rsp;
+	struct scatterlist in, out;
+	int rc;
+
+	cmd = kzalloc(sizeof(*cmd), GFP_KERNEL);
+	if (!cmd)
+		return -ENOMEM;
+
+	rsp = kzalloc(sizeof(*rsp), GFP_KERNEL);
+	if (!rsp) {
+		kfree(cmd);
+		return -ENOMEM;
+	}
+
+	cmd->srqn = vsrq->srq_handle;
+
+	sg_init_one(&in, cmd, sizeof(*cmd));
+	sg_init_one(&out, rsp, sizeof(*rsp));
+
+	rc = vrdma_exec_verbs_cmd(vdev, VIRTIO_RDMA_CMD_QUERY_SRQ, &in, &out);
+	if (rc) {
+		dev_err(&vdev->vdev->dev,
+			"VIRTIO_RDMA_CMD_QUERY_SRQ failed: srqn=0x%x err=%d\n",
+			vsrq->srq_handle, rc);
+		goto out_free;
+	}
+
+	attr->max_wr = rsp->max_wr;
+	attr->max_sge = rsp->max_sge;
+	attr->srq_limit = rsp->srq_limit;
+
+out_free:
+	kfree(rsp);
+	kfree(cmd);
+	return rc;
+}
+
+int vrdma_post_srq_recv(struct ib_srq *ibsrq, const struct ib_recv_wr *wr,
+			const struct ib_recv_wr **bad_wr)
+{
+	struct vrdma_srq *vsrq = to_vsrq(ibsrq);
+	struct vrdma_dev *vdev = to_vdev(ibsrq->device);
+	struct vrdma_cmd_post_srq_recv *cmd;
+	unsigned int sgl_size;
+	int rc = 0;
+	struct scatterlist hdr;
+
+	while (wr) {
+		if (unlikely(!wr->num_sge)) {
+			rc = -EINVAL;
+			goto out_bad_wr;
+		}
+		if (wr->num_sge > vsrq->max_sge) {
+			rc = -EINVAL;
+			goto out_bad_wr;
+		}
+
+		sgl_size = sizeof(struct vrdma_sge) * wr->num_sge;
+		cmd = kzalloc(sizeof(*cmd) + sgl_size, GFP_ATOMIC);
+		if (!cmd) {
+			rc = -ENOMEM;
+			goto out_bad_wr;
+		}
+
+		cmd->srqn = vsrq->srq_handle;
+		cmd->num_sge = wr->num_sge;
+		cmd->wr_id = wr->wr_id;
+		memcpy(cmd->sge, wr->sg_list, sgl_size);
+
+		sg_init_one(&hdr, cmd, sizeof(*cmd) + sgl_size);
+
+		rc = vrdma_exec_verbs_cmd(vdev, VIRTIO_RDMA_CMD_POST_SRQ_RECV,
+					  &hdr, NULL);
+		kfree(cmd);
+		if (rc) {
+			dev_err(&vdev->vdev->dev,
+				"POST_SRQ_RECV failed for srqn=%u: %d\n",
+				vsrq->srq_handle, rc);
+			goto out_bad_wr;
+		}
+
+		wr = wr->next;
+	}
+
+	return 0;
+
+out_bad_wr:
+	*bad_wr = wr;
+	return rc;
 }

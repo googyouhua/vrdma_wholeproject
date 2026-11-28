@@ -61,6 +61,11 @@ static const struct ib_device_ops vrdma_dev_ops = {
 	.dealloc_pd = vrdma_dealloc_pd,
 	.create_qp = vrdma_create_qp,
 	.destroy_qp = vrdma_destroy_qp,
+	.create_srq = vrdma_create_srq,
+	.modify_srq = vrdma_modify_srq,
+	.query_srq = vrdma_query_srq,
+	.destroy_srq = vrdma_destroy_srq,
+	.post_srq_recv = vrdma_post_srq_recv,
 	.get_dma_mr = vrdma_get_dma_mr,
 	.alloc_mr = vrdma_alloc_mr,
 	.dereg_mr = vrdma_dereg_mr,
@@ -91,6 +96,7 @@ static const struct ib_device_ops vrdma_dev_ops = {
 	INIT_RDMA_OBJ_SIZE(ib_cq, vrdma_cq, ibcq),
 	INIT_RDMA_OBJ_SIZE(ib_pd, vrdma_pd, ibpd),
 	INIT_RDMA_OBJ_SIZE(ib_qp, vrdma_qp, ibqp),
+	INIT_RDMA_OBJ_SIZE(ib_srq, vrdma_srq, ibsrq),
 	INIT_RDMA_OBJ_SIZE(ib_ucontext, vrdma_ucontext, ibucontext),		
 };
 
@@ -139,6 +145,11 @@ int vrdma_register_ib_device(struct vrdma_dev *vrdev)
         BIT_ULL(IB_USER_VERBS_CMD_MODIFY_QP) |
         BIT_ULL(IB_USER_VERBS_CMD_QUERY_QP) |
         BIT_ULL(IB_USER_VERBS_CMD_DESTROY_QP) |
+        BIT_ULL(IB_USER_VERBS_CMD_CREATE_SRQ) |
+        BIT_ULL(IB_USER_VERBS_CMD_MODIFY_SRQ) |
+        BIT_ULL(IB_USER_VERBS_CMD_QUERY_SRQ) |
+        BIT_ULL(IB_USER_VERBS_CMD_DESTROY_SRQ) |
+        BIT_ULL(IB_USER_VERBS_CMD_POST_SRQ_RECV) |
         BIT_ULL(IB_USER_VERBS_CMD_POST_SEND) |
         BIT_ULL(IB_USER_VERBS_CMD_POST_RECV) |
         BIT_ULL(IB_USER_VERBS_CMD_CREATE_CQ) |

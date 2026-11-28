@@ -94,6 +94,29 @@ struct vrdma_pd {
 };
 
 /**
+ * struct vrdma_srq - Virtual RDMA Shared Receive Queue (SRQ) private data
+ * @ibsrq:	Embedding IB core SRQ object (for RDMA ABI)
+ * @srq_handle:	Host-visible handle identifying this SRQ in virtio messages
+ * @pdn:	Protection domain handle this SRQ was created under
+ * @max_wr:	Granted maximum number of outstanding receive WRs
+ * @max_sge:	Granted maximum SGEs per receive WR
+ * @srq_limit:	Armed limit for IBV_SRQ_LIMIT event generation
+ *
+ * An SRQ can be shared by multiple QPs: each QP created with
+ * ib_qp_init_attr.srq set references the srq_handle, and receive
+ * buffers posted via vrdma_post_srq_recv() are consumed by any of
+ * the bound QPs on incoming traffic.
+ */
+struct vrdma_srq {
+	struct ib_srq ibsrq;
+	u32 srq_handle;
+	u32 pdn;
+	u32 max_wr;
+	u32 max_sge;
+	u32 srq_limit;
+};
+
+/**
  * struct vrdma_port_attr - Virtual RDMA port attributes
  * @state: Port physical state (e.g., IB_PORT_DOWN, IB_PORT_ACTIVE).
  * @max_mtu: Maximum MTU supported by the port.
@@ -301,6 +324,11 @@ static inline struct vrdma_pd *to_vpd(struct ib_pd *ibpd)
 static inline struct vrdma_qp *to_vqp(struct ib_qp *ibqp)
 {
 	return container_of(ibqp, struct vrdma_qp, ibqp);
+}
+
+static inline struct vrdma_srq *to_vsrq(struct ib_srq *ibsrq)
+{
+	return container_of(ibsrq, struct vrdma_srq, ibsrq);
 }
 
 static inline struct vrdma_mr *to_vmr(struct ib_mr *ibmr)

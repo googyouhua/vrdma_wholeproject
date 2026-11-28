@@ -246,6 +246,23 @@ struct vrdma_cmd_post_recv {
 };
 
 /**
+ * struct vrdma_create_srq_uresp - User response for SRQ creation
+ * @srq_handle: Backend handle identifying this SRQ (srqn). Userspace
+ *		posts receive buffers with POST_SRQ_RECV; no direct ring
+ *		mmap is needed because SRQ buffers are consumed from the
+ *		shared backend queue.
+ * @max_wr: Granted maximum number of outstanding receive WRs.
+ * @max_sge: Granted maximum SGEs per receive WR.
+ *
+ * Passed back via ib_copy_to_udata() during SRQ creation.
+ */
+struct vrdma_create_srq_uresp {
+	__u32 srq_handle;
+	__u32 max_wr;
+	__u32 max_sge;
+};
+
+/**
  * struct vrdma_cmd_post_send - User-space command to post a Send WQE
  *
  * This structure is passed from userspace via ioctl (e.g., WRITE on uverbs char dev)
