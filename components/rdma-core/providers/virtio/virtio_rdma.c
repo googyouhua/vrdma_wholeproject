@@ -799,8 +799,8 @@ static struct ibv_qp* virtio_rdma_create_qp (struct ibv_pd *pd,
 	uint32_t ring_rqes;
 	uint16_t sq_avail_idx;
 	uint16_t sq_used_idx;
-	uint16_t rq_avail_idx;
-	uint16_t rq_used_idx;
+	uint16_t rq_avail_idx = 0;
+	uint16_t rq_used_idx = 0;
 
 	qp = calloc(1, sizeof(*qp));
 	if (!qp)
@@ -876,6 +876,23 @@ static struct ibv_qp* virtio_rdma_create_qp (struct ibv_pd *pd,
 	sq_used_idx = virtio16_to_cpu(qp->sq.ring.used->idx);
 	qp->sq.last_used_idx = sq_used_idx;
 
+	qp->rq.buf = NULL;
+	qp->rq.buf_size = 0;
+	qp->rq.doorbell = NULL;
+	qp->rq.index = 0;
+	qp->rq.kbuf = NULL;
+	qp->rq.kbuf_addr = 0;
+	qp->rq.kbuf_len = 0;
+	if (attr->srq) {
+		/* SRQ-bound QP: backend serves recvs from the shared
+		 * queue; the kernel reports rq_size 0. Skip the private
+		 * RQ mapping entirely (mmap of length 0 would EINVAL). */
+		qp->rq.last_used_idx = 0;
+		if (virtio_rdma_provider_debug())
+			fprintf(stderr,
+				"virtio_rdma: qp qpn=%u uses SRQ, private RQ mapping skipped\n",
+				qp->qpn);
+	} else {
 	qp->rq.buf = mmap(NULL, resp.rq_size, PROT_READ | PROT_WRITE,
 			 MAP_SHARED, pd->context->cmd_fd, resp.rq_offset);
 	if (qp->rq.buf == MAP_FAILED) {
@@ -901,6 +918,7 @@ static struct ibv_qp* virtio_rdma_create_qp (struct ibv_pd *pd,
 	rq_avail_idx = virtio16_to_cpu(qp->rq.ring.avail->idx);
 	rq_used_idx = virtio16_to_cpu(qp->rq.ring.used->idx);
 	qp->rq.last_used_idx = rq_used_idx;
+	}
 
 	// DEBUG
 	//vring_notify(&qp->sq);
@@ -923,7 +941,8 @@ static struct ibv_qp* virtio_rdma_create_qp (struct ibv_pd *pd,
 	return &qp->ibv_qp.qp;
 
 fail_rq:
-	munmap(qp->rq.buf, qp->rq.buf_size);
+	if (qp->rq.buf && qp->rq.buf_size)
+		munmap(qp->rq.buf, qp->rq.buf_size);
 fail_sq:
 	munmap(qp->sq.buf, qp->sq.buf_size);
 fail:
@@ -1459,6 +1478,12 @@ static int	virtio_rdma_post_recv (struct ibv_qp *ibqp, struct ibv_recv_wr *wr,
 	bool posted = false;
 	bool published = false;
 	// printf("post_recv\n");
+	if (!qp->rq.buf) {
+		/* SRQ-bound QP has no private RQ; use ibv_post_srq_recv. */
+		if (bad_wr)
+			*bad_wr = wr;
+		return EINVAL;
+	}
 	pthread_spin_lock(&qp->rlock);
 	virtio_rdma_reclaim_vring(&qp->rq);
 	old_outstanding = virtio_rdma_vring_outstanding(&qp->rq);
