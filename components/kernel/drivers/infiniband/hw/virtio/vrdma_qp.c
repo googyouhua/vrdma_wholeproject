@@ -269,21 +269,29 @@ int vrdma_create_qp(struct ib_qp *ibqp, struct ib_qp_init_attr *attr,
 
 		per_wqe_size = sizeof(struct vrdma_cmd_post_send) +
 			       sizeof(struct vrdma_sge) * attr->cap.max_recv_sge;
-		vqp->urq_buf_size = PAGE_ALIGN(per_wqe_size * attr->cap.max_recv_wr);
+		if (attr->srq) {
+			/* SRQ-bound QP: no private RQ ring. Skip the user
+			 * RQ mmap (max_recv_wr is ignored per IB spec and is
+			 * commonly 0, which must not fail with ENOMEM). */
+			vqp->urq_buf_size = 0;
+			vqp->urq_buf = NULL;
+		} else {
+			vqp->urq_buf_size = PAGE_ALIGN(per_wqe_size * attr->cap.max_recv_wr);
 
-		vqp->urq_buf = vrdma_init_mmap_entry(vdev, vqp->rq->vq,
-						     &vqp->rq_entry,
-						     vqp->urq_buf_size,
-						     uctx,
-						     &uresp.rq_mmap_size,
-						     &uresp.rvq_used_idx_off,
-						     &uresp.rvq_ring_size,
-						     &vqp->urq_dma_addr,
-						     &rq_notifier_offset);
-		if (!vqp->urq_buf) {
-			dev_err(&vdev->vdev->dev, "failed to init RQ mmap entry\n");
-			ret = -ENOMEM;
-			goto err_mmap_rq;
+			vqp->urq_buf = vrdma_init_mmap_entry(vdev, vqp->rq->vq,
+							     &vqp->rq_entry,
+							     vqp->urq_buf_size,
+							     uctx,
+							     &uresp.rq_mmap_size,
+							     &uresp.rvq_used_idx_off,
+							     &uresp.rvq_ring_size,
+							     &vqp->urq_dma_addr,
+							     &rq_notifier_offset);
+			if (!vqp->urq_buf) {
+				dev_err(&vdev->vdev->dev, "failed to init RQ mmap entry\n");
+				ret = -ENOMEM;
+				goto err_mmap_rq;
+			}
 		}
 
 		uresp.sq_mmap_offset = rdma_user_mmap_get_offset(&vqp->sq_entry->rdma_entry);
@@ -292,11 +300,19 @@ int vrdma_create_qp(struct ib_qp *ibqp, struct ib_qp_init_attr *attr,
 		uresp.num_svqe = virtqueue_get_vring_size(vqp->sq->vq);
 		uresp.sq_head_idx = vqp->sq->vq->index;
 
-		uresp.rq_mmap_offset = rdma_user_mmap_get_offset(&vqp->rq_entry->rdma_entry);
-		uresp.rq_db_addr = vqp->urq_dma_addr;
-		uresp.num_rq_wqes = attr->cap.max_recv_wr;
-		uresp.num_rvqe = virtqueue_get_vring_size(vqp->rq->vq);
-		uresp.rq_head_idx = vqp->rq->vq->index;
+		if (attr->srq) {
+			uresp.rq_mmap_offset = 0;
+			uresp.rq_db_addr = 0;
+			uresp.num_rq_wqes = 0;
+			uresp.num_rvqe = 0;
+			uresp.rq_head_idx = vqp->rq->vq ? vqp->rq->vq->index : UINT_MAX;
+		} else {
+			uresp.rq_mmap_offset = rdma_user_mmap_get_offset(&vqp->rq_entry->rdma_entry);
+			uresp.rq_db_addr = vqp->urq_dma_addr;
+			uresp.num_rq_wqes = attr->cap.max_recv_wr;
+			uresp.num_rvqe = virtqueue_get_vring_size(vqp->rq->vq);
+			uresp.rq_head_idx = vqp->rq->vq->index;
+		}
 
 		uresp.notifier_size = vdev->fast_doorbell ? PAGE_SIZE : 0;
 		uresp.sq_notifier_offset = sq_notifier_offset;
