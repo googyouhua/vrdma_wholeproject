@@ -1624,13 +1624,14 @@ static struct ibv_srq *virtio_rdma_create_srq(struct ibv_pd *pd,
 {
 	struct virtio_rdma_srq *srq;
 	struct uvirtio_rdma_create_srq_resp resp;
+	struct ibv_create_srq cmd = {};
 	int rc;
 
 	srq = calloc(1, sizeof(*srq));
 	if (!srq)
 		return NULL;
 
-	rc = ibv_cmd_create_srq(pd, &srq->verbs_srq, attr, NULL, 0,
+	rc = ibv_cmd_create_srq(pd, &srq->verbs_srq, attr, &cmd, sizeof(cmd),
 				&resp.ibv_resp, sizeof(resp));
 	if (rc) {
 		if (virtio_rdma_provider_debug())
@@ -1654,6 +1655,7 @@ static int virtio_rdma_modify_srq(struct ibv_srq *ibsrq,
 				  struct ibv_srq_attr *attr, int attr_mask)
 {
 	int ret;
+	struct ibv_modify_srq cmd = {};
 
 	if (virtio_rdma_provider_debug())
 		fprintf(stderr,
@@ -1661,7 +1663,7 @@ static int virtio_rdma_modify_srq(struct ibv_srq *ibsrq,
 			to_vsrq(ibsrq)->srqn, attr_mask, attr->max_wr,
 			attr->srq_limit);
 
-	ret = ibv_cmd_modify_srq(ibsrq, attr, attr_mask, NULL, 0);
+	ret = ibv_cmd_modify_srq(ibsrq, attr, attr_mask, &cmd, sizeof(cmd));
 	if (virtio_rdma_provider_debug())
 		fprintf(stderr,
 			"virtio_rdma: modify_srq done srqn=%u ret=%d\n",
@@ -1673,8 +1675,9 @@ static int virtio_rdma_query_srq(struct ibv_srq *ibsrq,
 				 struct ibv_srq_attr *attr)
 {
 	int ret;
+	struct ibv_query_srq cmd = {};
 
-	ret = ibv_cmd_query_srq(ibsrq, attr, NULL, 0);
+	ret = ibv_cmd_query_srq(ibsrq, attr, &cmd, sizeof(cmd));
 	if (virtio_rdma_provider_debug())
 		fprintf(stderr,
 			"virtio_rdma: query_srq srqn=%u ret=%d max_wr=%u max_sge=%u srq_limit=%u\n",
