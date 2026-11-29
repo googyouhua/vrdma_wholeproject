@@ -649,8 +649,11 @@ static struct ibv_cq* virtio_rdma_create_cq (struct ibv_context *ctx,
 		return NULL;
 
 	cmd_cqe = virtio_rdma_v2_cq_request_depth(num_cqe);
-	rc = ibv_cmd_create_cq(ctx, cmd_cqe, channel, comp_vector, &cq->ibv_cq.cq,
-			       NULL, 0, &resp.ibv_resp, sizeof(resp));
+	{
+		struct ibv_create_cq cmd = {};
+		rc = ibv_cmd_create_cq(ctx, cmd_cqe, channel, comp_vector, &cq->ibv_cq.cq,
+				       &cmd, sizeof(cmd), &resp.ibv_resp, sizeof(resp));
+	}
 	if (rc) {
 		printf("cq creation failed: %d\n", rc);
 		free(cq);
@@ -789,6 +792,7 @@ static struct ibv_qp* virtio_rdma_create_qp (struct ibv_pd *pd,
 {
 	struct virtio_rdma_qp *qp;
 	struct uvirtio_rdma_create_qp_resp resp;
+	struct ibv_create_qp qp_cmd = {};
 	int rc;
 	__u32 notifier_size;
 	__u32 sq_notifier_offset;
@@ -813,7 +817,8 @@ static struct ibv_qp* virtio_rdma_create_qp (struct ibv_pd *pd,
 			"virtio_rdma: create_qp binds shared SRQ (srq=%p); backend carries the srq handle, private RQ mapping kept for compatibility\n",
 			(void *)attr->srq);
 	rc = ibv_cmd_create_qp(pd, &qp->ibv_qp.qp, attr,
-			       NULL, 0, &resp.ibv_resp, sizeof(resp));
+			       &qp_cmd, sizeof(qp_cmd),
+			       &resp.ibv_resp, sizeof(resp));
 	if (rc) {
 		printf("qp creation failed: %d\n", rc);
 		free(qp);
