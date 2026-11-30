@@ -17,6 +17,7 @@ GitHub repository:
 - [Public information architecture](docs/public-info-architecture.md)
 - [Public release summary](docs/public-release-summary.md)
 - [Architecture overview](docs/architecture.md)
+- [Deep tutorial (Chinese): from verbs to the virtualized data path](docs/virtio-rdma-tutorial.zh-CN.md) ([PDF](docs/virtio-rdma-tutorial.zh-CN.pdf))
 - [Source map](docs/source-map.md)
 - [Build guide](docs/build.md)
 - [Test plan](docs/test-plan.md)
