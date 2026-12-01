@@ -858,15 +858,285 @@ if (cq->last_used_idx == used_idx)
 
 有完成时，`virtio_rdma_poll_cq_locked` 从 used ring 取出 descriptor id，找到对应的 CQE 槽，把 `vrdma_cqe` 转成 `ibv_wc`，再把槽重新 `vring_add_one_defer` 到 avail，最后 `vring_publish_avail` 还给后端。
 
-v2 模式增加了 shadow CQ：provider 在本地缓存一部分 CQE，post 时主动 drain，缓解 RDMA READ 的依赖死锁。这是性能模式和稳定模式的区别之一。
+v2 模式在这条普通路径之外又加了一层 shadow CQ，专门处理“应用卡在 post_send、CQ 缓冲没人回收”的死锁环路。详见 5.7。
 
-### 5.7 provider 的限制
+### 5.7 shadow CQ：v2 的第二层完成队列
+
+Shadow CQ 是 provider 在用户态维护的第二层完成队列。它把 CQ vring 里已经完成的 CQE 提前搬进一块 `ibv_wc` 环形数组，并立刻把 CQE 缓冲重新挂回 vring，让后端始终有 buffer 可以写完成事件。应用之后调用 `ibv_poll_cq` 时，provider 先返回 shadow 里的记录，再直接读 vring。
+
+它只在 `VRDMA_PROVIDER_MODE=v2` 下启用，核心目的是打断 RDMA READ 在“SQ 满 + CQ 满 + 应用不 poll”时的死锁环路。
+
+#### 5.7.1 没有 shadow CQ 时的死锁链
+
+CQ vring 不只是“完成事件队列”，它还是一池 CQE 缓冲。后端要写一条 CQE，必须先从 avail ring 拿到一个已经投递的 CQE 槽。应用调用 `ibv_poll_cq` 时，provider 才会把这些槽重新挂回 avail。
+
+单线程应用循环 post READ 时，可能出现这个环：
+
+```mermaid
+flowchart TB
+    A["应用循环 post_send(RDMA_READ)"] --> B["SQ 环满<br/>post_send 等空闲 WQE"]
+    B --> C["应用卡在 post_send<br/>不调用 poll_cq"]
+    C --> D["CQ vring 的 CQE 缓冲只出不回"]
+    D --> E["后端 vrdma_cq_push 失败"]
+    E --> F["READ 的 pending_req 不释放<br/>pending 池逼近上限"]
+    F --> G["新 READ 被 backpressure<br/>返回 DEFER"]
+    G --> H["DEFER 的 WQE 不推 SQ used"]
+    H --> B
+```
+
+关键点在最后两步：
+
+- 后端 `vrdma_v2_read_should_backpressure()` 会在 CQ 没有可用缓冲、且还有在途 READ 时触发背压，条件之一是 `cq_avail == 0 && pending_req_active_count`。pending 池大小是 1024，高水位是 960。
+- READ 被背压后返回 `VRDMA_SEND_RES_DEFER`，`vrdma_process_sq()` 遇到 defer 会 `vq->last_avail--` 然后退出循环，不推 SQ used。provider 的 SQ descriptor 就回不来。
+- 应用在 `virtio_rdma_post_send()` 里等空闲 WQE，自然不会去 `poll_cq`，CQ 缓冲也不会被重新投递。
+
+这是“完成缓冲回收依赖应用 poll，应用又卡在 post”的典型环路。
+
+#### 5.7.2 数据结构
+
+`struct virtio_rdma_cq` 里多了四个字段：
+
+```c
+struct virtio_rdma_cq {
+    pthread_spinlock_t lock;
+    struct virtio_rdma_vring vring;
+
+    struct ibv_wc *shadow_wc;
+    uint32_t shadow_size;
+    uint32_t shadow_head;
+    uint32_t shadow_tail;
+    uint32_t shadow_count;
+
+    uint32_t num_cqe;
+};
+```
+
+它是一个标准的环形缓冲：
+
+```text
+shadow_wc:
+ index:   0     1     2     3     4     5
+        [ A ] [ B ] [ C ] [   ] [   ] [   ]
+           ^head=0           ^tail=3
+ count=3, space=size-3
+```
+
+- `shadow_tail`：drain 写入位置。
+- `shadow_head`：`poll_cq` 读取位置。
+- `shadow_count`：当前缓存了多少条已完成记录。
+- `shadow_size - shadow_count`：还能再 drain 多少条。
+
+它存的不是 `vrdma_cqe`，而是已经转换好的 `ibv_wc`。应用 poll 到 shadow 记录时，不需要再做一次字段转换。
+
+#### 5.7.3 drain：搬走 CQE，立刻还缓冲
+
+核心函数是 `virtio_rdma_shadow_drain_cq()`：
+
+```c
+while (drained < budget && virtio_rdma_cq_shadow_space(cq) > 0) {
+    buf_entry = vring_get_one(&cq->vring);
+    if (!buf_entry)
+        break;
+
+    cqe = buf_entry->buf;
+    shadow_wc[tail].wr_id      = cqe->wr_id;
+    shadow_wc[tail].status     = cqe->status;
+    shadow_wc[tail].opcode     = cqe->opcode;
+    shadow_wc[tail].byte_len   = cqe->byte_len;
+    shadow_wc[tail].imm_data   = cqe->ex.imm_data;
+    /* ...其余字段... */
+
+    tail = (tail + 1) % shadow_size;
+    shadow_count++;
+
+    memset(cqe, 0, sizeof(*cqe));
+    vring_add_one_defer(&cq->vring, buf_entry, buf_entry->len);
+    drained++;
+}
+if (drained > 0)
+    vring_publish_avail(&cq->vring);
+```
+
+它做四件事：
+
+1. 从 CQ vring 的 used ring 取一条已经完成的 CQE。
+2. 把 CQE 字段拷进 `shadow_wc`，完成事件从此保存在 provider 的宿主内存里。
+3. 把原来的 CQE 槽清零，防止陈旧数据被误读。
+4. 立刻把这个槽重新挂回 CQ vring 的 avail ring，并 publish。
+
+CQE 的内容进了 shadow，CQE 的缓冲立刻还给后端。应用之后 poll 到的是 shadow 里的副本，后端则可以继续往同一个槽写新的完成事件。
+
+#### 5.7.4 poll_cq：先 shadow，后 vring
+
+`virtio_rdma_poll_cq_locked()` 分两段：
+
+```c
+/* 第一段：先返回 shadow 里的记录 */
+while (i < num_entries && cq->shadow_count) {
+    wc[i] = cq->shadow_wc[cq->shadow_head];
+    shadow_head = (shadow_head + 1) % shadow_size;
+    shadow_count--;
+    i++;
+}
+
+/* 第二段：shadow 空了，再直接读 vring */
+while (i < num_entries) {
+    buf_entry = vring_get_one(&cq->vring);
+    if (!buf_entry)
+        break;
+    /* 把 vrdma_cqe 转成 ibv_wc */
+    ...
+    memset(cqe, 0, sizeof(*cqe));
+    vring_add_one_defer(&cq->vring, buf_entry, buf_entry->len);
+    i++;
+}
+```
+
+shadow 里的记录是先 drain 出来的，时间上更早；vring 里的是后完成的。先返回 shadow 再返回 vring，不会打乱完成顺序。
+
+`virtio_rdma_poll_cq()` 外面还有一个空轮询快路径：
+
+```c
+if (!cq->shadow_count && last_used_idx == used_idx)
+    return 0;
+```
+
+没有 shadow 记录、used ring 也没动，就直接返回 0，不抢锁。
+
+#### 5.7.5 什么时候触发 drain
+
+不是每时每刻都在 drain，只有三个入口。
+
+| 触发点 | 函数 | 预算 | 目的 |
+|---|---|---|---|
+| 创建 CQ | `virtio_rdma_create_cq` | 初始化 | 分配 shadow 环，设置深度 |
+| post 一条 RDMA READ 之前 | `virtio_rdma_prepost_cq_drain` | 8 条 | 提前腾一点 CQ 缓冲，避免刚发 READ 就撞上 CQ 满 |
+| SQ/RQ 没有空闲 WQE | `virtio_rdma_wait_for_free_wqe_with_cq_drain` | 4 轮 × 64 条 | 应用已经要阻塞了，尽量多回收，让后端能推进 |
+
+`post_send` 里的调用顺序：
+
+```c
+pthread_spin_unlock(&qp->slock);
+virtio_rdma_prepost_cq_drain(qp, wr);   /* 只有 READ 会真正做事 */
+pthread_spin_lock(&qp->slock);
+
+buf_entry = vring_flist_pop(&qp->sq);
+if (!buf_entry)
+    buf_entry = virtio_rdma_wait_for_free_wqe_with_cq_drain(
+        ibqp, qp, &qp->sq, true);
+```
+
+这里把 `qp->slock` 放开了。drain 要拿 `cq->lock`，同时持有 QP 锁和 CQ 锁会增加锁竞争，也容易和其他路径形成锁顺序问题。放开 QP 锁再 drain，是这套机制能安全工作的一个细节。
+
+`wait_for_free_wqe_with_cq_drain` 会做四轮：
+
+```c
+for (i = 0; i < 4; i++) {
+    pthread_spin_unlock(lock);
+    virtio_rdma_shadow_drain_cq(cq, 64);
+    sched_yield();
+    pthread_spin_lock(lock);
+
+    virtio_rdma_reclaim_vring(vring);
+    buf_entry = vring_flist_pop(vring);
+    if (buf_entry)
+        return buf_entry;
+}
+return virtio_rdma_wait_for_free_wqe(ibqp, vring, send);
+```
+
+四轮之后还是没有 WQE，才退回原来的纯忙等路径。
+
+#### 5.7.6 为什么这样能破死锁
+
+```mermaid
+sequenceDiagram
+    participant APP as 应用
+    participant P as provider
+    participant CQ as CQ vring
+    participant B as 后端
+    APP->>P: ibv_post_send(RDMA_READ)
+    P->>CQ: prepost drain 8 条
+    CQ-->>P: 取走已完成 CQE
+    P->>CQ: 立即 re-post 空缓冲
+    P->>B: 提交 READ WQE + doorbell
+    B->>CQ: 写 READ CQE
+    Note over CQ: CQ 始终有可用缓冲
+    B->>B: pending_req 完成并释放
+    APP->>P: 后续 ibv_poll_cq
+    P-->>APP: 先返回 shadow_wc，再读 vring
+```
+
+关键是 re-post 空缓冲这一步：**CQ 缓冲的回收不再依赖应用 poll**。provider 在 post 路径里就能把 CQE 搬走、把空槽还给后端。后端因此可以完成之前被卡住的 READ，释放 pending_req；pending 池降下来，新的 READ 不再被背压；SQ used 推进，provider 拿到空闲 WQE，`post_send` 返回。
+
+shadow 在这里扮演的是“有界溢写区”：
+
+- CQ vring 的深度决定后端一次能挂多少条未取走的 CQE。
+- shadow 的深度决定应用可以晚多少条才来 poll。
+- 默认 CQ 深度至少 512，shadow 默认 1024，相当于给应用留了 1024 条完成事件的缓冲余量。
+
+#### 5.7.7 深度与参数
+
+创建 CQ 时：
+
+```c
+cmd_cqe = virtio_rdma_v2_cq_request_depth(num_cqe);
+...
+cq->shadow_size = virtio_rdma_v2_cq_shadow_depth(actual_cqes);
+```
+
+| 环境变量 | 默认 | 范围 | 作用 |
+|---|---|---|---|
+| `VRDMA_PROVIDER_MODE` | `v15` | `v15` / `v2` | 只有 `v2` 启用 shadow |
+| `VRDMA_PROVIDER_V2_CQ_DEPTH` | 至少 512 | 环境值最多 1024 | CQ 请求深度，受 vring 深度截断 |
+| `VRDMA_PROVIDER_V2_CQ_SHADOW` | 1024 | 最多 8192 | shadow 深度；`0`/`false`/`off`/`no` 关闭 |
+
+如果应用请求的 CQ 深度更大，provider 保留应用值；如果 CQ 实际深度大于 shadow 默认值，shadow 也跟着取实际深度。
+
+默认配置下，一个用户 CQ 大概有 512 个 CQE 槽，外加 1024 条 shadow 记录。shadow 的内存开销是 `shadow_size * sizeof(struct ibv_wc)`，1024 条通常是几十 KB 量级，CQ 多的时候要算总账。
+
+#### 5.7.8 顺序、锁和边界
+
+- **顺序**：shadow 先 drain 的是更早的完成，poll 先返回 shadow，再读 vring，FIFO 不会被打乱。
+- **锁**：`cq->lock` 同时保护 shadow 的 head/tail/count 和 CQ vring 的消费侧。`post_send` 在 drain 前释放 `qp->slock`，避免 QP 锁和 CQ 锁嵌套。
+- **内存序**：后端先写 CQE 内容，再推 used；provider 用 acquire 读 used，再读 CQE。drain 把 CQE 内容拷到 shadow 后才 re-post 缓冲，不会出现“缓冲已经还给后端、内容还没读走”的撕裂。
+- **有界**：如果应用一直不 poll，shadow 满了以后 drain 就会停止，CQ 还是会重新被填满。它买的是时间，不是无限缓冲。长期运行仍然要按正常节奏 poll，或者把 CQ 深度和 shadow 深度调大。
+- **只对 v2 生效**：v15 模式下 `virtio_rdma_v2_cq_shadow_depth()` 返回 0，所有 drain 函数都是空操作，RDMA READ 的死锁风险仍然存在。
+
+#### 5.7.9 代码地图
+
+| 位置 | 作用 |
+|---|---|
+| `virtio_rdma.h:60` | `struct virtio_rdma_cq`，shadow 字段 |
+| `virtio_rdma.c:168` | `virtio_rdma_v2_cq_shadow_depth`，深度配置 |
+| `virtio_rdma.c:416` | `virtio_rdma_cq_shadow_space`，剩余空间 |
+| `virtio_rdma.c:424` | `virtio_rdma_poll_cq_locked`，先 shadow 后 vring |
+| `virtio_rdma.c:476` | `virtio_rdma_shadow_drain_cq`，核心 drain |
+| `virtio_rdma.c:632` | `virtio_rdma_create_cq`，分配 shadow |
+| `virtio_rdma.c:738` | `virtio_rdma_poll_cq`，空轮询快路径 |
+| `virtio_rdma.c:1116` | `virtio_rdma_wait_for_free_wqe_with_cq_drain` |
+| `virtio_rdma.c:1149` | `virtio_rdma_prepost_cq_drain` |
+| `virtio_rdma.c:1303` | `virtio_rdma_post_send`，调用 drain |
+
+后端侧和这个机制相互配合的路径：
+
+| 位置 | 作用 |
+|---|---|
+| `rdma_data.c:1881` | `vrdma_v2_read_should_backpressure`，CQ 无缓冲时背压 READ |
+| `rdma_data.c:1573` | `vrdma_pending_complete`，CQ push 失败时保留 pending |
+| `rdma_data.c:1718` | `vrdma_pending_retry_completions`，重试被推迟的完成 |
+| `rdma_data.c:6248` | `vrdma_process_sq`，DEFER 时不推 SQ used |
+| `rdma_data.c:1022` | `vrdma_cq_push`，从 CQ vring 取缓冲写 CQE |
+
+调试时开 `VRDMA_PROVIDER_DEBUG=1`，创建 CQ 会打印 `shadow=...`；开 `VRDMA_PROVIDER_PROFILE=1` 能看到 `CQ_SHADOW_DRAIN` 的计数和耗时。后端日志里的 `V2 READ backpressure`、`remote resp completion deferred` 就是 shadow 机制要缓解的压力信号。
+
+### 5.8 provider 的限制
 
 - 显式拒绝 `IBV_SEND_INLINE`，返回 `EOPNOTSUPP`。虽然后端支持 inline，但 provider 这一层没实现。
 - `post_send` 只支持 RC 和 UD。
 - 没有空闲 WQE 时持锁忙等，配合 `sched_yield`。这在高竞争下会浪费 CPU。
 - `poll_cq` 不回填 `wc.qp_num`，是一个已知 TODO。
-- v1.5 模式下 RDMA READ 依赖对端 CQE 回收，某些拓扑可能死锁；v2 用 shadow drain 缓解。
+- v1.5 模式下 RDMA READ 依赖对端 CQE 回收，某些拓扑可能死锁；v2 用 5.7 的 shadow drain 缓解。
 
 这些限制说明：这套栈的目标是“让标准应用跑起来”，不是“在所有场景下都达到硬件 RDMA 的性能”。
 
