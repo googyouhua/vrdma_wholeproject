@@ -24,7 +24,9 @@ RTE_LOG_REGISTER_SUFFIX(vrdma_data_logtype, vrdma_data, INFO);
 #define VRDMA_WQE_PARSE_DEFER    1
 #define VRDMA_WQE_PARSE_FALLBACK 2
 #define VRDMA_WQE_PARSE_ERR      -1
-#define VRDMA_WQE_SNAPSHOT_MAX   (sizeof(struct vrdma_cmd_post_send) + VRDMA_MAX_INLINE)
+#define VRDMA_WQE_SNAPSHOT_MAX   (RTE_MAX(sizeof(struct vrdma_cmd_post_send), \
+					  sizeof(struct virtio_rdma_cmd_post_send)) + \
+				  VRDMA_MAX_INLINE)
 #define VRDMA_REMOTE_SEND_PENDING_MAX 4096
 #define VRDMA_PENDING_SLOT_MASK  (VRDMA_FABRIC_MAX_PENDING - 1U)
 #define VRDMA_PENDING_SLOT_BITS  __builtin_ctz(VRDMA_FABRIC_MAX_PENDING)
@@ -2251,7 +2253,6 @@ vrdma_sge_list_ready(struct vrdma_dev *dev, const struct vrdma_sge *sge,
 	uint32_t i;
 	uint32_t ready_len = 0;
 	uint64_t prof_start;
-	bool saw_nonzero = false;
 	bool ready = false;
 
 	prof_start = vrdma_profile_tsc();
@@ -2262,10 +2263,15 @@ vrdma_sge_list_ready(struct vrdma_dev *dev, const struct vrdma_sge *sge,
 		struct vrdma_mr *mr;
 		uint32_t off = 0;
 
+		/*
+		 * A zero-length SGE has no memory range and its lkey is
+		 * irrelevant; it neither needs an MR nor blocks the WQE.
+		 * A SEND/READ/WRITE made only of zero-length SGEs is a
+		 * valid zero-byte work request and must be executed.
+		 */
 		if (sge[i].length == 0)
 			continue;
 
-		saw_nonzero = true;
 		mr = vrdma_find_mr_by_lkey(dev, sge[i].lkey);
 		if (!mr)
 			goto out;
@@ -2283,7 +2289,7 @@ vrdma_sge_list_ready(struct vrdma_dev *dev, const struct vrdma_sge *sge,
 		}
 	}
 
-	ready = saw_nonzero;
+	ready = true;
 out:
 	vrdma_profile_add(VRDMA_DATA_PROF_SGE_READY, prof_start, ready_len);
 	return ready;
@@ -3650,6 +3656,11 @@ vrdma_wqe_is_kernel_abi(struct vrdma_qp *qp, uint32_t len,
 		return true;
 	if (qp->abi == VRDMA_QP_ABI_USER)
 		return false;
+	/* Userspace QPs only ever post the userspace ABI; an inline WQE
+	 * has len == cmd + payload, which would otherwise look like a
+	 * kernel WQE to the length heuristic below. */
+	if (qp->is_user)
+		return false;
 	if (len >= expected_kernel &&
 	    (len - expected_kernel) < sizeof(struct vrdma_sge))
 		return true;
@@ -3840,7 +3851,8 @@ vrdma_parse_user_send_wqe(struct vrdma_dev *dev __rte_unused,
 			  uint32_t *num_sge, uint32_t *opcode,
 			  uint32_t *send_flags, uint64_t *wr_id,
 			  uint32_t *imm_data, uint32_t *inv_rkey,
-			  union vrdma_wr_union *u)
+			  uint8_t *inline_buf, uint32_t *inline_len,
+			  union vrdma_wr_union *u, bool abi_unknown)
 {
 	struct virtio_rdma_cmd_post_send *cmd = buf;
 	uint32_t raw_opcode;
@@ -3858,6 +3870,32 @@ vrdma_parse_user_send_wqe(struct vrdma_dev *dev __rte_unused,
 	*inv_rkey = rte_le_to_cpu_32(cmd->ex.invalidate_rkey);
 	if (u && vrdma_decode_user_wr(u, cmd, *opcode, qp->type) != 0)
 		return VRDMA_WQE_PARSE_ERR;
+
+	if (*send_flags & VRDMA_SEND_INLINE) {
+		uint32_t inline_payload_len;
+
+		if (len < sizeof(*cmd))
+			return VRDMA_WQE_PARSE_ERR;
+		inline_payload_len = len - sizeof(*cmd);
+		if (inline_payload_len > VRDMA_MAX_INLINE)
+			return VRDMA_WQE_PARSE_ERR;
+		if (qp->attr.cap.max_inline_data &&
+		    inline_payload_len > qp->attr.cap.max_inline_data)
+			return VRDMA_WQE_PARSE_ERR;
+		if (inline_buf)
+			memcpy(inline_buf, (uint8_t *)buf + sizeof(*cmd),
+			       inline_payload_len);
+		if (inline_len)
+			*inline_len = inline_payload_len;
+		*num_sge = 0;
+		RTE_LOG(INFO, VRDMA_DATA,
+			"SQ user inline wqe qpn=%u payload=%u opcode=%u\n",
+			qp ? qp->qpn : UINT32_MAX, inline_payload_len,
+			*opcode);
+		vrdma_wqe_note_abi(qp, false, abi_unknown);
+		return VRDMA_WQE_PARSE_OK;
+	}
+
 	*num_sge = nsge;
 	if (*num_sge > VRDMA_MAX_SGE)
 		return VRDMA_WQE_PARSE_ERR;
@@ -3987,13 +4025,16 @@ vrdma_parse_send_wqe(struct vrdma_dev *dev, struct vrdma_qp *qp,
 	} else {
 		rc = vrdma_parse_user_send_wqe(dev, qp, buf, len, nsge, sgl,
 					       num_sge, opcode, send_flags,
-					       wr_id, imm_data, inv_rkey, u);
+					       wr_id, imm_data, inv_rkey,
+					       inline_buf, inline_len, u,
+					       abi_unknown);
 	}
 	if (rc != VRDMA_WQE_PARSE_OK)
 		return rc;
 
-	/* Inline kernel path already finalized ABI and returns early. */
-	if (inline_len && *inline_len > 0)
+	/* Inline paths already finalized ABI and must not be deferred,
+	 * including zero-length inline sends (inline_len == 0). */
+	if (*send_flags & VRDMA_SEND_INLINE)
 		return VRDMA_WQE_PARSE_OK;
 
 	return vrdma_send_wqe_finish(dev, qp, buf, len, nsge, expected_user,
@@ -6800,6 +6841,8 @@ int vrdma_data_process_lcore(struct vrdma_dev *dev, uint32_t qp_mask_slice)
 
 	if (!dev)
 		return 0;
+	if (!dev->running || dev->shutting_down)
+		return 0;
 
 	is_v2 = vrdma_runtime_is_v2();
 	prof_start = vrdma_profile_tsc();
@@ -6812,6 +6855,8 @@ int vrdma_data_process_lcore(struct vrdma_dev *dev, uint32_t qp_mask_slice)
 		struct vrdma_qp *qp = dev->qps[qpn];
 
 		qp_mask &= qp_mask - 1U;
+		if (!dev->running || dev->shutting_down)
+			break;
 		if (!qp)
 			continue;
 		if (vrdma_data_vq_poll_needed(dev, qp->rq_vq))
@@ -6825,6 +6870,8 @@ int vrdma_data_process_lcore(struct vrdma_dev *dev, uint32_t qp_mask_slice)
 		struct vrdma_qp *qp = dev->qps[qpn];
 
 		qp_mask &= qp_mask - 1U;
+		if (!dev->running || dev->shutting_down)
+			break;
 		if (!qp)
 			continue;
 		if (is_v2)

@@ -156,6 +156,13 @@ void vrdma_fill_default_config(struct virtio_rdma_config *cfg)
 	cfg->hw_ver = rte_cpu_to_le_32(1);
 	cfg->max_mr_size = rte_cpu_to_le_64((uint64_t)1 << 40);
 	cfg->page_size_cap = rte_cpu_to_le_64(VRDMA_PAGE_SIZE);
+	/*
+	 * max_qp/max_cq are backend slot counts, not the user-visible
+	 * capacity.  Slot 0 is reserved for the ib_core MAD GSI QP and its
+	 * CQ, which every IB verbs device creates at registration; the
+	 * guest driver advertises (slots - 1) so all reported resources are
+	 * creatable from userspace.
+	 */
 	cfg->max_qp = rte_cpu_to_le_32(VRDMA_MAX_QP);
 	cfg->max_qp_wr = rte_cpu_to_le_32(512);
 	cfg->device_cap_flags = rte_cpu_to_le_64(0);
@@ -663,6 +670,8 @@ vrdma_vq_sync_cursors_on_remap(struct vrdma_dev *dev, uint16_t qid,
 	uint16_t sync_used;
 
 	if (!dev || !vq || !remapped)
+		return;
+	if (!dev->running || dev->shutting_down)
 		return;
 
 	if (rte_vhost_get_vring_base(dev->vid, qid, &base_avail, &base_used) != 0)

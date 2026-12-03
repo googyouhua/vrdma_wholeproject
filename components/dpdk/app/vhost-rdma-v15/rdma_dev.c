@@ -131,6 +131,8 @@ int vrdma_dev_update_vring(struct vrdma_dev *dev, uint16_t qid)
 
 	if (!dev || qid >= VRDMA_MAX_VQS)
 		return -1;
+	if (!dev->running || dev->shutting_down)
+		return -1;
 	ret = rte_vhost_get_vhost_vring(dev->vid, qid, &dev->vqs[qid].vring);
 	return ret;
 }
@@ -146,6 +148,8 @@ int vrdma_dev_sync_vring_base(struct vrdma_dev *dev, uint16_t qid, bool enable)
 	bool remapped;
 
 	if (!dev || qid >= VRDMA_MAX_VQS)
+		return -1;
+	if (!dev->running || dev->shutting_down)
 		return -1;
 	vq = &dev->vqs[qid];
 	old_desc = vq->vring.desc;

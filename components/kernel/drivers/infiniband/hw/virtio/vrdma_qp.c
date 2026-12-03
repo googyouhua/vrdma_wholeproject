@@ -156,9 +156,9 @@ int vrdma_create_qp(struct ib_qp *ibqp, struct ib_qp_init_attr *attr,
 		return -EINVAL;
 	}
 
-	if (!atomic_add_unless(&vdev->num_qp, 1, vdev->ib_dev.attrs.max_qp)) {
-		dev_dbg(&vdev->vdev->dev, "exceeded max_qp (%u)\n",
-			vdev->ib_dev.attrs.max_qp);
+	if (!atomic_add_unless(&vdev->num_qp, 1, vdev->max_qp_slots)) {
+		dev_dbg(&vdev->vdev->dev, "exceeded max_qp (%u slots)\n",
+			vdev->max_qp_slots);
 		return -ENOMEM;
 	}
 
@@ -213,6 +213,14 @@ int vrdma_create_qp(struct ib_qp *ibqp, struct ib_qp_init_attr *attr,
 		goto err_exec_cmd;
 	}
 
+	if (rsp->qpn >= vdev->max_qp_slots) {
+		dev_err(&vdev->vdev->dev,
+			"CREATE_QP returned invalid qpn=%u (slots=%u)\n",
+			rsp->qpn, vdev->max_qp_slots);
+		ret = -EINVAL;
+		goto err_exec_cmd;
+	}
+
 	vqp->type = udata ? VIRTIO_RDMA_TYPE_USER : VIRTIO_RDMA_TYPE_KERNEL;
 	vqp->port = attr->port_num;
 	vqp->qp_handle = rsp->qpn;
@@ -249,7 +257,10 @@ int vrdma_create_qp(struct ib_qp *ibqp, struct ib_qp_init_attr *attr,
 		uctx = to_vucontext(bundle->context);
 
 		per_wqe_size = sizeof(struct vrdma_cmd_post_send) +
-			       sizeof(struct vrdma_sge) * attr->cap.max_send_sge;
+			       (sizeof(struct vrdma_sge) * attr->cap.max_send_sge >
+				attr->cap.max_inline_data ?
+				sizeof(struct vrdma_sge) * attr->cap.max_send_sge :
+				attr->cap.max_inline_data);
 		vqp->usq_buf_size = PAGE_ALIGN(per_wqe_size * attr->cap.max_send_wr);
 
 		vqp->usq_buf = vrdma_init_mmap_entry(vdev, vqp->sq->vq,

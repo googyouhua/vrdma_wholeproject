@@ -58,10 +58,12 @@ struct vrdma_dev {
 	/* Completion Queue (CQ) related */
 	struct vrdma_vq *cq_vqs;	/* Array of CQ VQs */
 	struct vrdma_cq **cqs;		/* Array of pointers to CQs */
+	u32 max_cq_slots;		/* Backend CQ slots incl. reserved */
 
 	/* Queue Pair (QP) related */
 	struct vrdma_vq *qp_vqs;	/* Array of QP VQs */
 	u32 num_data_queues;		/* Shared SQ/RQ pairs (0 = legacy max_qp) */
+	u32 max_qp_slots;		/* Backend QP slots incl. reserved */
 
 	/* Resource counters */
 	atomic_t num_qp;

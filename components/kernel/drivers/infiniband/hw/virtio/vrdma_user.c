@@ -128,8 +128,25 @@ int vrdma_del_gid(const struct ib_gid_attr *attr, void **context)
 int vrdma_alloc_ucontext(struct ib_ucontext *uctx, struct ib_udata *udata)
 {
 	struct vrdma_ucontext *vuc = to_vucontext(uctx);
-	
-	vuc->dev = to_vdev(uctx->device);
+	struct vrdma_dev *vdev = to_vdev(uctx->device);
+	u32 port = rdma_start_port(&vdev->ib_dev);
+
+	vuc->dev = vdev;
+
+	/*
+	 * The GID cache/add_gid work has run while the port advertised RoCE
+	 * capabilities (see vrdma_port_immutable).  Userspace cannot issue
+	 * modify_qp/create_ah before open_device allocates the ucontext, so
+	 * switch the protocol to native IB here: rdma_ah_find_type() then
+	 * returns IB and _ib_modify_qp() skips ib_resolve_eth_dmac(), which
+	 * would otherwise block in ARP for a cross-VM GRH.
+	 */
+	if (port < vdev->ib_dev.phys_port_cnt + rdma_start_port(&vdev->ib_dev))
+		vdev->ib_dev.port_data[port].immutable.core_cap_flags =
+			RDMA_CORE_CAP_PROT_IB |
+			RDMA_CORE_CAP_IB_MAD |
+			RDMA_CORE_CAP_IB_CM |
+			RDMA_CORE_CAP_AF_IB;
 
 	return 0;
 }
@@ -150,7 +167,7 @@ void vrdma_dealloc_ucontext(struct ib_ucontext *ibcontext)
  * struct vrdma_ah for later use during packet construction.
  *
  * The AH must:
- *   - Be RoCE type
+ *   - Be IB or RoCE type
  *   - Contain GRH (Global Routing Header)
  *   - Not be multicast (currently unsupported)
  *
@@ -177,8 +194,9 @@ int vrdma_create_ah(struct ib_ah *ibah,
 
 	grh = rdma_ah_read_grh(init_attr->ah_attr);
 
-	/* Only support RoCE type and unicast DGRAM */
-	if (init_attr->ah_attr->type != RDMA_AH_ATTR_TYPE_ROCE)
+	/* The virtual fabric routes by GRH; accept both IB and RoCE AH types. */
+	if (init_attr->ah_attr->type != RDMA_AH_ATTR_TYPE_ROCE &&
+	    init_attr->ah_attr->type != RDMA_AH_ATTR_TYPE_IB)
 		return -EINVAL;
 
 	if (rdma_is_multicast_addr((struct in6_addr *)grh->dgid.raw)) {
@@ -238,7 +256,16 @@ void vrdma_get_fw_ver_str(struct ib_device *device, char *str)
 enum rdma_link_layer vrdma_port_link_layer(struct ib_device *ibdev,
 					   u32 port)
 {
-	return IB_LINK_LAYER_ETHERNET;
+	/*
+	 * The vRDMA fabric is a software GID-routed overlay; it has no real
+	 * Ethernet L2 underlay.  Advertising Ethernet makes ib_core treat
+	 * user AH attributes as RoCE and run neighbour/ARP resolution for the
+	 * destination GID on modify_qp.  A cross-VM peer GID is not on the
+	 * local L2, so that resolution times out (-ETIMEDOUT) even though the
+	 * backend routes the QP by GID.  Report IB so ib_core passes the GRH
+	 * straight through to the driver.
+	 */
+	return IB_LINK_LAYER_INFINIBAND;
 }
 
 /**

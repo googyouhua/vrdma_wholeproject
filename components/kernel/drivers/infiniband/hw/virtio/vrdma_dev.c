@@ -22,6 +22,7 @@ static void init_device_attr(struct vrdma_dev *rdev)
 {
 	struct ib_device_attr *attr = &rdev->attr;
 	struct vrdma_config cfg;
+	u32 max_qp_slots, max_cq_slots;
 
 	/* Zero out attribute structure */
 	memset(attr, 0, sizeof(*attr));
@@ -94,6 +95,24 @@ static void init_device_attr(struct vrdma_dev *rdev)
 	attr->max_sge_rd = le32_to_cpu(cfg.max_sge_rd);
 	attr->max_cq = le32_to_cpu(cfg.max_cq);
 	attr->max_cqe = le32_to_cpu(cfg.max_cqe);
+
+	/*
+	 * The backend tables include one slot that ib_core permanently
+	 * consumes: QP0/CQ0 are the mandatory MAD GSI QP and its CQ created
+	 * by ib_mad at device registration.  Keep that slot hidden so the
+	 * numbers reported by query_device are fully usable by userspace.
+	 */
+	max_qp_slots = le32_to_cpu(cfg.max_qp);
+	max_cq_slots = le32_to_cpu(cfg.max_cq);
+	if (max_qp_slots == 0)
+		max_qp_slots = 1;
+	if (max_cq_slots == 0)
+		max_cq_slots = 1;
+	rdev->max_qp_slots = max_qp_slots;
+	rdev->max_cq_slots = max_cq_slots;
+	attr->max_qp = max_qp_slots - 1;
+	attr->max_cq = max_cq_slots - 1;
+
 	attr->max_mr = le32_to_cpu(cfg.max_mr);
 	attr->max_pd = le32_to_cpu(cfg.max_pd);
 	attr->max_qp_rd_atom = le32_to_cpu(cfg.max_qp_rd_atom);
@@ -130,8 +149,12 @@ int vrdma_init_device(struct vrdma_dev *dev)
 
     /* Initialize device attributes */
     init_device_attr(dev);
-    max_cq = dev->attr.max_cq;
-    max_qp = dev->attr.max_qp;
+    /*
+     * Use the full backend slot counts for virtqueue layout and local
+     * tables; dev->attr keeps the advertised (user-usable) values.
+     */
+    max_cq = dev->max_cq_slots;
+    max_qp = dev->max_qp_slots;
 
     {
         struct vrdma_config cfg;

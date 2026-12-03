@@ -864,6 +864,7 @@ struct vrdma_dev {
 	struct vrdma_mem_table local_mem;
 	struct vrdma_gid_entry gids[VRDMA_MAX_GID];
 	bool running;
+	bool shutting_down;
 	bool orphan_gc_pending;
 	uint64_t orphan_gc_deadline_tsc;
 };

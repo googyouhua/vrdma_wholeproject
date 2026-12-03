@@ -41,9 +41,9 @@ int vrdma_create_cq(struct ib_cq *ibcq,
 	struct vrdma_user_mmap_entry *entry = NULL;
 	int ret;
 
-	if (!atomic_add_unless(&vdev->num_cq, 1, vdev->ib_dev.attrs.max_cq)) {
+	if (!atomic_add_unless(&vdev->num_cq, 1, vdev->max_cq_slots)) {
 		dev_dbg(&vdev->vdev->dev, "max CQ limit reached: %u\n",
-			vdev->ib_dev.attrs.max_cq);
+			vdev->max_cq_slots);
 		return -ENOMEM;
 	}
 
@@ -89,18 +89,10 @@ int vrdma_create_cq(struct ib_cq *ibcq,
 		goto err_free_entry;
 	}
 
-	if (rsp->cqn >= vdev->ib_dev.attrs.max_cq) {
+	if (rsp->cqn >= vdev->max_cq_slots) {
 		dev_err(&vdev->vdev->dev,
-			"CREATE_CQ returned invalid cqn=%u (max_cq=%u)\n",
-			rsp->cqn, vdev->ib_dev.attrs.max_cq);
-		ret = -EINVAL;
-		goto err_free_entry;
-	}
-
-	if (rsp->cqn >= vdev->ib_dev.attrs.max_cq) {
-		dev_err(&vdev->vdev->dev,
-			"CREATE_CQ returned invalid cqn=%u (max_cq=%u)\n",
-			rsp->cqn, vdev->ib_dev.attrs.max_cq);
+			"CREATE_CQ returned invalid cqn=%u (slots=%u)\n",
+			rsp->cqn, vdev->max_cq_slots);
 		ret = -EINVAL;
 		goto err_free_entry;
 	}

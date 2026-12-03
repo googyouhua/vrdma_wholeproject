@@ -21,6 +21,8 @@ GitHub repository:
 - [Source map](docs/source-map.md)
 - [Build guide](docs/build.md)
 - [Test plan](docs/test-plan.md)
+- [Regression harness (one-command, evidence-checked)](tests/regression/README.md)
+- [Regression runbook](tests/regression/REGRESSION_RUNBOOK.md)
 - [Mooncake validation on virtio-rdma](docs/mooncake-vrdma-validation.md)
 - [Performance notes](docs/performance.md)
 - [Licensing](docs/licensing.md)

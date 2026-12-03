@@ -245,6 +245,26 @@ vrdma_extern_post_msg(int vid, void *msg)
 	if (!ctx)
 		return RTE_VHOST_MSG_RESULT_NOT_HANDLED;
 
+	/*
+	 * Frontend is tearing the device down.  Mark it before DPDK unmaps the
+	 * vrings so the main loop stops touching them.  GET_VRING_BASE is sent
+	 * per queue on a graceful stop; an abrupt QEMU death skips it, so
+	 * destroy_device also sets these flags.
+	 */
+	if (ctx->msg.request.frontend == VRDMA_VHOST_USER_GET_VRING_BASE) {
+		dev = vrdma_dev_get(vid);
+		if (dev) {
+			dev->shutting_down = true;
+			dev->running = false;
+			for (i = 0; i < VRDMA_MAX_VQS; i++)
+				dev->vqs[i].enabled = false;
+			RTE_LOG(INFO, VRDMA_MAIN,
+				"vid %d frontend shutdown msg=%u, vqs disabled\n",
+				vid, ctx->msg.request.frontend);
+		}
+		return RTE_VHOST_MSG_RESULT_NOT_HANDLED;
+	}
+
 	if (ctx->msg.request.frontend != VRDMA_VHOST_USER_SET_MEM_TABLE)
 		return RTE_VHOST_MSG_RESULT_NOT_HANDLED;
 
@@ -299,6 +319,20 @@ vrdma_vring_state_changed(int vid, uint16_t queue_id, int enable)
 
 	if (!dev || queue_id >= VRDMA_MAX_VQS)
 		return -1;
+
+	/*
+	 * Do not touch vring memory once the frontend has started tearing the
+	 * device down.  DPDK may free the backing pages immediately after the
+	 * GET_VRING_BASE message.
+	 */
+	if (!dev->running || dev->shutting_down) {
+		if (queue_id == VRDMA_CTRL_VQ_ID) {
+			RTE_LOG(INFO, VRDMA_MAIN,
+				"vid %d ctrl vq state changed while stopping: enable=%d\n",
+				vid, enable);
+		}
+		return 0;
+	}
 
 	if (enable) {
 		old_desc = dev->vqs[queue_id].vring.desc;
@@ -358,6 +392,7 @@ vrdma_new_device(int vid)
 	vrdma_dev_update_mem(dev);
 	vrdma_log_config(dev);
 	dev->running = true;
+	dev->shutting_down = false;
 	RTE_LOG(INFO, VRDMA_MAIN, "new device vid=%d ifname=%s\n", vid, ifname);
 
 	rte_vhost_extern_callback_register(vid, &vrdma_extern_ops, NULL);
@@ -368,8 +403,10 @@ static void
 vrdma_destroy_device(int vid)
 {
 	struct vrdma_dev *dev = vrdma_dev_get(vid);
-	if (dev)
+	if (dev) {
 		dev->running = false;
+		dev->shutting_down = true;
+	}
 	vrdma_dev_remove(vid);
 }
 

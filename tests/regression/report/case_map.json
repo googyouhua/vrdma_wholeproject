@@ -1,0 +1,826 @@
+{
+  "_comment": "Case ID -> evidence extraction. The report generator fills TEST_LIST.md from this map. Source files are relative to the evidence dir. 'line' means look for ^(PASS|FAIL|SKIP): ID. 'all' aggregates every line matching pattern. 'contains' / 'contains_all' / 'absent' are file-content rules. 'fixed' is used only for cases the harness intentionally does not run.",
+  "ENV-01": {
+    "source": "03-guest-info.log",
+    "rule": "contains",
+    "pattern": "srcversion:",
+    "evidence": [
+      "03-guest-info.log"
+    ]
+  },
+  "ENV-02": {
+    "source": "03-guest-info.log",
+    "rule": "contains",
+    "pattern": "libvirtio-rdma",
+    "evidence": [
+      "03-guest-info.log",
+      "01-provenance.log"
+    ]
+  },
+  "ENV-03": {
+    "source": "03-guest-info.log",
+    "rule": "contains",
+    "pattern": "vrdma0",
+    "evidence": [
+      "03-guest-info.log"
+    ]
+  },
+  "ENV-04": {
+    "source": "10-ctl.log",
+    "rule": "contains",
+    "pattern": "PASS: CTL-02",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "ENV-05": {
+    "source": "02-backend-vm1.log",
+    "rule": "contains",
+    "pattern": "vhost-user rdma started",
+    "evidence": [
+      "02-backend-vm1.log"
+    ]
+  },
+  "ENV-06": {
+    "source": "03-guest-info.log",
+    "rule": "contains",
+    "pattern": "1af4",
+    "evidence": [
+      "03-guest-info.log"
+    ]
+  },
+  "ENV-07": {
+    "source": "01-provenance.log",
+    "rule": "contains",
+    "pattern": "HEAD",
+    "evidence": [
+      "01-provenance.log"
+    ]
+  },
+  "ENV-08": {
+    "source": "03-guest-dmesg-before.log",
+    "rule": "absent",
+    "pattern": "Oops|BUG:|Call Trace|general protection fault",
+    "evidence": [
+      "03-guest-dmesg-before.log"
+    ]
+  },
+  "ENV-09": {
+    "source": "91-backend-summary.txt",
+    "rule": "contains",
+    "pattern": "parse[ _]failed:?\\s*0",
+    "evidence": [
+      "91-backend-summary.txt"
+    ]
+  },
+  "ENV-10": {
+    "source": "90-guest-dmesg-after.log",
+    "rule": "absent",
+    "pattern": "Oops|BUG:|Call Trace|general protection fault",
+    "evidence": [
+      "90-guest-dmesg-after.log"
+    ],
+    "depends_on": "ENV-08"
+  },
+  "CTL-01": {
+    "source": "10-ctl.log",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "CTL-02": {
+    "source": "10-ctl.log",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "CTL-03": {
+    "source": "10-ctl.log",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "CTL-04": {
+    "source": "10-ctl.log",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "CTL-05": {
+    "source": "10-ctl.log",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "CTL-06": {
+    "source": "10-ctl.log",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "CTL-07": {
+    "source": "10-ctl.log",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "CTL-08": {
+    "source": "10-ctl.log",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "CTL-09": {
+    "source": "10-ctl.log",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "CTL-10": {
+    "source": "10-ctl.log",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "CTL-11": {
+    "source": "13-srq.log",
+    "rule": "contains_all",
+    "patterns": [
+      "PASS: AC1 ibv_create_srq",
+      "PASS: AC2 ibv_modify_srq",
+      "PASS: AC3 ibv_query_srq",
+      "PASS: AC4 ibv_destroy_srq"
+    ],
+    "evidence": [
+      "13-srq.log"
+    ]
+  },
+  "CTL-12": {
+    "source": "13b-srq-stress.log",
+    "rule": "contains_all",
+    "patterns": [
+      "N=8 QPs share one SRQ",
+      "destroy busy SRQ refused"
+    ],
+    "evidence": [
+      "13b-srq-stress.log"
+    ]
+  },
+  "CTL-13": {
+    "source": "14-resource.log",
+    "evidence": [
+      "14-resource.log"
+    ]
+  },
+  "CTL-14": {
+    "source": "14-resource.log",
+    "evidence": [
+      "14-resource.log"
+    ]
+  },
+  "CTL-15": {
+    "source": "10-ctl.log",
+    "evidence": [
+      "10-ctl.log"
+    ]
+  },
+  "DP-01": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-02": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-03": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-04": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-05": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-06": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-07": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-08": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-09": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-10": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-11": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-12": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-13": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-14": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-15": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-16": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-17": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-18": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-19": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "DP-20": {
+    "source": "11-datapath.log",
+    "evidence": [
+      "11-datapath.log"
+    ]
+  },
+  "INL-01": {
+    "source": "12-inline.run1.log",
+    "rule": "all",
+    "pattern": "case1-inline-send-",
+    "evidence": [
+      "12-inline.run1.log",
+      "12-inline.run2.log",
+      "12-inline.run3.log"
+    ]
+  },
+  "INL-02": {
+    "source": "12-inline.run1.log",
+    "rule": "all",
+    "pattern": "case3-imm",
+    "evidence": [
+      "12-inline.run1.log"
+    ]
+  },
+  "INL-03": {
+    "source": "12-inline.run1.log",
+    "rule": "all",
+    "pattern": "case4-write",
+    "evidence": [
+      "12-inline.run1.log"
+    ]
+  },
+  "INL-04": {
+    "source": "12-inline.run1.log",
+    "rule": "all",
+    "pattern": "case2-inline-3sge",
+    "evidence": [
+      "12-inline.run1.log"
+    ]
+  },
+  "INL-05": {
+    "source": "12-inline.run1.log",
+    "rule": "all",
+    "pattern": "case5-zero",
+    "evidence": [
+      "12-inline.run1.log"
+    ]
+  },
+  "INL-06": {
+    "source": "12-inline.run1.log",
+    "rule": "all",
+    "pattern": "case7",
+    "evidence": [
+      "12-inline.run1.log"
+    ]
+  },
+  "INL-07": {
+    "source": "12-inline.run1.log",
+    "rule": "all",
+    "pattern": "case8",
+    "evidence": [
+      "12-inline.run1.log"
+    ]
+  },
+  "INL-08": {
+    "source": "12-inline.run1.log",
+    "rule": "all",
+    "pattern": "case9-reuse",
+    "evidence": [
+      "12-inline.run1.log"
+    ]
+  },
+  "INL-09": {
+    "source": "12-inline.run1.log",
+    "rule": "all",
+    "pattern": "case10-badlkey",
+    "evidence": [
+      "12-inline.run1.log"
+    ]
+  },
+  "INL-10": {
+    "source": [
+      "12-inline.run1.log",
+      "12-inline.run2.log",
+      "12-inline.run3.log"
+    ],
+    "rule": "all",
+    "pattern": "RESULT: 100/100 PASS",
+    "evidence": [
+      "12-inline.run1.log",
+      "12-inline.run2.log",
+      "12-inline.run3.log"
+    ]
+  },
+  "SRQ-01": {
+    "source": "13-srq.log",
+    "rule": "contains_all",
+    "patterns": [
+      "PASS: AC1 ibv_create_srq",
+      "PASS: AC2 ibv_modify_srq",
+      "PASS: AC3 ibv_query_srq",
+      "PASS: AC4 ibv_destroy_srq"
+    ],
+    "evidence": [
+      "13-srq.log"
+    ]
+  },
+  "SRQ-02": {
+    "source": "13-srq.log",
+    "rule": "contains",
+    "pattern": "PASS: AC5 ibv_post_srq_recv posted=64/64",
+    "evidence": [
+      "13-srq.log"
+    ]
+  },
+  "SRQ-03": {
+    "source": "13b-srq-stress.log",
+    "rule": "contains",
+    "pattern": "N=8 QPs share one SRQ",
+    "evidence": [
+      "13b-srq-stress.log"
+    ]
+  },
+  "SRQ-04": {
+    "source": "13b-srq-stress.log",
+    "rule": "contains",
+    "pattern": "destroy busy SRQ refused",
+    "evidence": [
+      "13b-srq-stress.log"
+    ]
+  },
+  "SRQ-05": {
+    "source": "13b-srq-stress.log",
+    "rule": "contains",
+    "pattern": "loopback varied lens via shared SRQ got=6/6",
+    "evidence": [
+      "13b-srq-stress.log"
+    ]
+  },
+  "SRQ-06": {
+    "source": "13c-srq-extended.log",
+    "evidence": [
+      "13c-srq-extended.log"
+    ]
+  },
+  "SRQ-07": {
+    "source": "13c-srq-extended.log",
+    "evidence": [
+      "13c-srq-extended.log"
+    ]
+  },
+  "SRQ-08": {
+    "source": "13c-srq-extended.log",
+    "evidence": [
+      "13c-srq-extended.log",
+      "02-backend-vm1.log"
+    ]
+  },
+  "SRQ-09": {
+    "source": "13c-srq-extended.log",
+    "evidence": [
+      "13c-srq-extended.log"
+    ]
+  },
+  "SRQ-10": {
+    "source": "13c-srq-extended.log",
+    "evidence": [
+      "13c-srq-extended.log"
+    ]
+  },
+  "SRQ-11": {
+    "source": "13c-srq-extended.log",
+    "evidence": [
+      "13c-srq-extended.log"
+    ]
+  },
+  "SRQ-12": {
+    "source": "13c-srq-extended.log",
+    "evidence": [
+      "13c-srq-extended.log"
+    ]
+  },
+  "NET-01": {
+    "source": "03-guest-info.log",
+    "rule": "contains_all",
+    "patterns": [
+      "PORT_ACTIVE"
+    ],
+    "evidence": [
+      "03-guest-info.log"
+    ],
+    "note": "requires topology=dual; VM2 info is collected as 03-guest2-info.log but not required for the verdict",
+    "only_topology": "dual"
+  },
+  "NET-02": {
+    "source": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "rule": "all",
+    "pattern": "NET-02",
+    "skip_as": "FAIL",
+    "evidence": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "only_topology": "dual"
+  },
+  "NET-03": {
+    "source": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "rule": "line",
+    "skip_as": "FAIL",
+    "evidence": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "only_topology": "dual"
+  },
+  "NET-04": {
+    "source": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "rule": "line",
+    "skip_as": "FAIL",
+    "evidence": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "only_topology": "dual"
+  },
+  "NET-05": {
+    "source": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "rule": "line",
+    "skip_as": "FAIL",
+    "evidence": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "only_topology": "dual"
+  },
+  "NET-06": {
+    "source": [
+      "22-srq-net-vm1.log",
+      "23-srq-net-vm2.log"
+    ],
+    "rule": "contains_all",
+    "patterns": [
+      "GREEN",
+      "got=6/6"
+    ],
+    "evidence": [
+      "22-srq-net-vm1.log",
+      "23-srq-net-vm2.log"
+    ],
+    "only_topology": "dual"
+  },
+  "NET-07": {
+    "source": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "rule": "line",
+    "skip_as": "FAIL",
+    "evidence": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "only_topology": "dual"
+  },
+  "NET-08": {
+    "source": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "rule": "line",
+    "skip_as": "FAIL",
+    "evidence": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "only_topology": "dual"
+  },
+  "NET-09": {
+    "source": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "rule": "line",
+    "skip_as": "FAIL",
+    "evidence": [
+      "20-cross-vm-vm1.log",
+      "21-cross-vm-vm2.log"
+    ],
+    "only_topology": "dual"
+  },
+  "NET-10": {
+    "source": "91-backend-summary.txt",
+    "rule": "contains",
+    "pattern": "parse[ _]failed:?\\s*0",
+    "evidence": [
+      "91-backend-summary.txt"
+    ],
+    "only_topology": "dual"
+  },
+  "PERF-01": {
+    "source": [
+      "30-perf-pingpong-n1*.log",
+      "30-perf-pingpong-n1000*.log"
+    ],
+    "rule": "contains_all",
+    "patterns": [
+      "CLIENT_RC=0"
+    ],
+    "evidence": [
+      "30-perf-pingpong-n1-s4096.log",
+      "30-perf-pingpong-n1000-s4096.log"
+    ]
+  },
+  "PERF-02": {
+    "source": [
+      "30-perf-send-bw-64.log",
+      "30-perf-send-bw-4096.log",
+      "30-perf-send-bw-65536.log"
+    ],
+    "rule": "contains_all",
+    "patterns": [
+      "CLIENT_RC=0",
+      "BW average"
+    ],
+    "evidence": [
+      "30-perf-send-bw-64.log",
+      "30-perf-send-bw-4096.log",
+      "30-perf-send-bw-65536.log"
+    ]
+  },
+  "PERF-03": {
+    "source": [
+      "30-perf-write-bw-64.log",
+      "30-perf-write-bw-4096.log",
+      "30-perf-write-bw-65536.log"
+    ],
+    "rule": "contains_all",
+    "patterns": [
+      "CLIENT_RC=0",
+      "BW average"
+    ],
+    "evidence": [
+      "30-perf-write-bw-64.log",
+      "30-perf-write-bw-4096.log",
+      "30-perf-write-bw-65536.log"
+    ]
+  },
+  "PERF-04": {
+    "source": [
+      "30-perf-read-bw-64.log",
+      "30-perf-read-bw-4096.log",
+      "30-perf-read-bw-65536.log"
+    ],
+    "rule": "contains_all",
+    "patterns": [
+      "CLIENT_RC=0",
+      "BW average"
+    ],
+    "evidence": [
+      "30-perf-read-bw-64.log",
+      "30-perf-read-bw-4096.log",
+      "30-perf-read-bw-65536.log"
+    ]
+  },
+  "PERF-05": {
+    "source": [
+      "30-perf-send-lat-64.log",
+      "30-perf-send-lat-4096.log"
+    ],
+    "rule": "contains_all",
+    "patterns": [
+      "CLIENT_RC=0",
+      "t_avg"
+    ],
+    "evidence": [
+      "30-perf-send-lat-64.log",
+      "30-perf-send-lat-4096.log"
+    ]
+  },
+  "PERF-06": {
+    "source": [
+      "30-perf-write-lat-64.log",
+      "30-perf-write-lat-4096.log"
+    ],
+    "rule": "contains_all",
+    "patterns": [
+      "CLIENT_RC=0",
+      "t_avg"
+    ],
+    "evidence": [
+      "30-perf-write-lat-64.log",
+      "30-perf-write-lat-4096.log"
+    ]
+  },
+  "PERF-07": {
+    "source": [
+      "30-perf-read-lat-64.log",
+      "30-perf-read-lat-4096.log"
+    ],
+    "rule": "contains_all",
+    "patterns": [
+      "CLIENT_RC=0",
+      "t_avg"
+    ],
+    "evidence": [
+      "30-perf-read-lat-64.log",
+      "30-perf-read-lat-4096.log"
+    ]
+  },
+  "PERF-08": {
+    "source": [
+      "30-perf-send-bw-4096.log",
+      "30-perf-send-bw-4096-run2.log",
+      "30-perf-send-bw-4096-run3.log"
+    ],
+    "rule": "contains_all",
+    "patterns": [
+      "CLIENT_RC=0"
+    ],
+    "evidence": [
+      "30-perf-send-bw-4096.log",
+      "30-perf-send-bw-4096-run2.log",
+      "30-perf-send-bw-4096-run3.log"
+    ],
+    "note": "harness repeats 4096B send-bw 3x"
+  },
+  "ROB-01": {
+    "source": "90-module-reload.log",
+    "rule": "contains_all",
+    "patterns": [
+      "(INSMOD_OK|reload_rc=0)",
+      "PORT_ACTIVE"
+    ],
+    "evidence": [
+      "90-module-reload.log"
+    ]
+  },
+  "ROB-02": {
+    "source": "90-guest-dmesg-after.log",
+    "rule": "absent",
+    "pattern": "Oops|BUG:|Call Trace|general protection fault",
+    "evidence": [
+      "90-guest-dmesg-after.log"
+    ]
+  },
+  "ROB-03": {
+    "source": "03-guest-info.log",
+    "rule": "contains",
+    "pattern": "PORT_ACTIVE",
+    "evidence": [
+      "03-guest-info.log"
+    ],
+    "note": "device active after fresh boot; full reboot loop is manual"
+  },
+  "ROB-04": {
+    "source": "14-resource.log",
+    "evidence": [
+      "14-resource.log"
+    ]
+  },
+  "ROB-05": {
+    "source": "15-robustness.log",
+    "evidence": [
+      "15-robustness.log"
+    ]
+  },
+  "ROB-06": {
+    "source": "15-robustness.log",
+    "evidence": [
+      "15-robustness.log"
+    ]
+  },
+  "ROB-07": {
+    "source": "92-rob07-backend-restart.log",
+    "rule": "contains_all",
+    "patterns": [
+      "ROB-07 PASS",
+      "FINAL_SMOKE_RC=0",
+      "DMESG_VRDM_CLEAN=1"
+    ],
+    "evidence": [
+      "92-rob07-backend-restart.log",
+      "92-backend-restart.log"
+    ]
+  },
+  "ROB-08": {
+    "source": "15-robustness.log",
+    "evidence": [
+      "15-robustness.log"
+    ]
+  },
+  "MC-01": {
+    "source": "40-mooncake-te.log",
+    "rule": "contains_all",
+    "patterns": [
+      "MC-01 PASS",
+      "fails=0"
+    ],
+    "evidence": [
+      "40-mooncake-te.log"
+    ]
+  },
+  "MC-02": {
+    "source": "41-mooncake-store.log",
+    "rule": "contains_all",
+    "patterns": [
+      "MC-02 PASS",
+      "STORE_VERIFY_PASS"
+    ],
+    "evidence": [
+      "41-mooncake-store.log"
+    ]
+  }
+}

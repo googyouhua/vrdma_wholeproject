@@ -79,6 +79,14 @@ int vrdma_port_immutable(struct ib_device *ibdev, u32 port_num,
 	if (ret)
 		return ret;
 
+	/*
+	 * Keep the RoCE UDP-encap capability here so ib_core builds the GID
+	 * cache and calls the driver's add_gid() for the netdev-derived GIDs.
+	 * vrdma_alloc_ucontext() switches the port to RDMA_CORE_CAP_PROT_IB
+	 * before userspace can issue modify_qp/create_ah, so the AH type is IB
+	 * and ib_core does not try Ethernet ARP for a cross-VM GRH.  There is
+	 * no real Ethernet underlay for this virtual device.
+	 */
 	immutable->core_cap_flags = RDMA_CORE_PORT_VIRTIO;
 	immutable->pkey_tbl_len = attr.pkey_tbl_len;
 	immutable->gid_tbl_len = attr.gid_tbl_len;
@@ -141,7 +149,14 @@ int vrdma_query_port(struct ib_device *ibdev, u32 port,
 
 		props->ip_gids = 1;
 		props->sm_lid = 0;
-		props->lid = 0;
+		/*
+		 * Synthetic LID for the virtual IB port.  There is no SM, so
+		 * sm_lid and lmc stay zero, but userspace (e.g.
+		 * ibv_rc_pingpong) rejects an IB port whose lid is zero.
+		 * Routing is by QP number / GID, never by this LID.
+		 */
+		props->lid = vrdma_port_link_layer(ibdev, port) ==
+				     IB_LINK_LAYER_INFINIBAND ? 1 : 0;
 		props->lmc = 0;
 		props->max_vl_num = 1;
 		props->sm_sl = 0;

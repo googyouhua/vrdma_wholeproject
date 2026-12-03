@@ -26,8 +26,8 @@ void vrdma_cq_ack(struct virtqueue *vq)
  * @cap: User-requested QP capabilities
  * @has_srq: Whether this QP is associated with a Shared Receive Queue (SRQ)
  *
- * Checks that the requested QP capacities (WQEs, SGEs) do not exceed
- * device limits. Inline data limit is currently ignored.
+ * Checks that the requested QP capacities (WQEs, SGEs, inline data) do not
+ * exceed device limits.
  *
  * Return:
  *   0 if all constraints are satisfied, -EINVAL otherwise.
@@ -66,7 +66,14 @@ static int vrdma_qp_check_cap(struct vrdma_dev *vdev,
 		}
 	}
 
-	/* TODO: Add check for inline data: cap->max_inline_data <= dev->attr.max_inline_data */
+	/* Inline data is copied into the user SQ WQE, so cap it at the
+	 * size the v15 backend understands and the mmap reserves. */
+	if (cap->max_inline_data > VRDMA_MAX_INLINE) {
+		dev_warn(&vdev->vdev->dev,
+			 "invalid max_inline_data = %u > %u\n",
+			 cap->max_inline_data, VRDMA_MAX_INLINE);
+		return -EINVAL;
+	}
 
 	return 0;
 }

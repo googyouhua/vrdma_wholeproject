@@ -23,3 +23,12 @@ Thumbs.db
 artifacts/
 tmp/
 
+# >>> Comet managed project state >>>
+!/.comet/
+/.comet/*
+!/.comet/config.yaml
+# <<< Comet managed project state <<<
+
+# python
+__pycache__/
+*.pyc

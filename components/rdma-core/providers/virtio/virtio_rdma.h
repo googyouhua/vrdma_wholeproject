@@ -84,6 +84,7 @@ struct virtio_rdma_qp {
     uint32_t num_rqe;
     uint32_t num_sq_sge;
     uint32_t num_rq_sge;
+    uint32_t max_inline_data;
 
     uint32_t qpn;
 

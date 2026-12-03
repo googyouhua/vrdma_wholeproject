@@ -64,6 +64,9 @@
 
 static void virtio_rdma_free_context(struct ibv_context *ibctx);
 
+/* Maximum inline payload supported by the v15 userspace/post-send ABI. */
+#define VRDMA_PROVIDER_MAX_INLINE 1024
+
 static uint32_t virtio_rdma_cap_depth(uint32_t requested, uint32_t ring_depth)
 {
 	return requested < ring_depth ? requested : ring_depth;
@@ -450,7 +453,7 @@ static int virtio_rdma_poll_cq_locked(struct virtio_rdma_cq *cq,
 		wc[i].opcode = cqe->opcode;
 		wc[i].vendor_err = cqe->vendor_err;
 		wc[i].byte_len = cqe->byte_len;
-		// TODO: wc[i].qp_num
+		wc[i].qp_num = cqe->qp_num;
 		wc[i].imm_data = cqe->ex.imm_data;
 		wc[i].src_qp = cqe->src_qp;
 		wc[i].slid = cqe->slid;
@@ -496,6 +499,7 @@ static int virtio_rdma_shadow_drain_cq(struct virtio_rdma_cq *cq, int budget)
 		cq->shadow_wc[cq->shadow_tail].opcode = cqe->opcode;
 		cq->shadow_wc[cq->shadow_tail].vendor_err = cqe->vendor_err;
 		cq->shadow_wc[cq->shadow_tail].byte_len = cqe->byte_len;
+		cq->shadow_wc[cq->shadow_tail].qp_num = cqe->qp_num;
 		cq->shadow_wc[cq->shadow_tail].imm_data = cqe->ex.imm_data;
 		cq->shadow_wc[cq->shadow_tail].src_qp = cqe->src_qp;
 		cq->shadow_wc[cq->shadow_tail].slid = cqe->slid;
@@ -851,6 +855,7 @@ static struct ibv_qp* virtio_rdma_create_qp (struct ibv_pd *pd,
 	}
 	qp->num_sq_sge = attr->cap.max_send_sge;
 	qp->num_rq_sge = attr->cap.max_recv_sge;
+	qp->max_inline_data = attr->cap.max_inline_data;
 	qp->qpn = resp.qpn;
 	qp->send_cq = attr->send_cq ? to_vcq(attr->send_cq) : NULL;
 	qp->recv_cq = attr->recv_cq ? to_vcq(attr->recv_cq) : NULL;
@@ -874,8 +879,11 @@ static struct ibv_qp* virtio_rdma_create_qp (struct ibv_pd *pd,
 	qp->sq.kbuf_len = resp.sq_size - notifier_size - resp.svq_size;
 	vring_init_by_off(&qp->sq.ring, ring_sqes, qp->sq.buf, resp.svq_used_off);
 	if (vring_init_pool(&qp->sq, actual_sqes,
-		sizeof(struct virtio_rdma_cmd_post_send) + qp->num_sq_sge *
-		sizeof(struct virtio_rdma_sge), false, false))
+		sizeof(struct virtio_rdma_cmd_post_send) +
+		(qp->num_sq_sge * sizeof(struct virtio_rdma_sge) >
+		 qp->max_inline_data ?
+		 qp->num_sq_sge * sizeof(struct virtio_rdma_sge) :
+		 qp->max_inline_data), false, false))
 		goto fail_sq;
 	sq_avail_idx = virtio16_to_cpu(qp->sq.ring.avail->idx);
 	sq_used_idx = virtio16_to_cpu(qp->sq.ring.used->idx);
@@ -1192,6 +1200,46 @@ static void virtio_rdma_log_no_wqe(const char *kind, struct ibv_qp *ibqp,
 }
 
 static inline bool
+virtio_rdma_inline_opcode_supported(uint32_t opcode)
+{
+	switch (opcode) {
+	case IBV_WR_SEND:
+	case IBV_WR_SEND_WITH_IMM:
+	case IBV_WR_SEND_WITH_INV:
+	case IBV_WR_RDMA_WRITE:
+	case IBV_WR_RDMA_WRITE_WITH_IMM:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static int
+virtio_rdma_inline_payload_len(struct virtio_rdma_qp *qp,
+			       const struct ibv_send_wr *wr, uint32_t *total)
+{
+	uint32_t sum = 0;
+	int i;
+
+	if (!virtio_rdma_inline_opcode_supported(wr->opcode))
+		return EINVAL;
+	if (wr->num_sge < 0 || (uint32_t)wr->num_sge > qp->num_sq_sge ||
+	    (wr->num_sge > 0 && !wr->sg_list))
+		return EINVAL;
+	for (i = 0; i < wr->num_sge; i++) {
+		uint32_t len = wr->sg_list[i].length;
+
+		if (len > UINT32_MAX - sum)
+			return EINVAL;
+		sum += len;
+	}
+	if (sum > qp->max_inline_data || sum > VRDMA_PROVIDER_MAX_INLINE)
+		return EINVAL;
+	*total = sum;
+	return 0;
+}
+
+static inline bool
 virtio_rdma_is_fast_rc_write(struct ibv_qp *ibqp, struct virtio_rdma_qp *qp,
 			     const struct ibv_send_wr *wr)
 {
@@ -1329,22 +1377,26 @@ static int	virtio_rdma_post_send (struct ibv_qp *ibqp, struct ibv_send_wr *wr,
 	old_outstanding = virtio_rdma_vring_outstanding(&qp->sq);
 	while (wr) {
 		bool fast_rc_write = virtio_rdma_is_fast_rc_write(ibqp, qp, wr);
+		bool inline_wr = !!(wr->send_flags & IBV_SEND_INLINE);
+		uint32_t inline_total = 0;
 
-		if (debug_enabled && debug_posts < 8) {
-			fprintf(stderr,
-				"virtio_rdma: post_send qpn=%u wr_id=0x%llx opcode=%u num_sge=%d flags=0x%x\n",
-				ibqp->qp_num, (unsigned long long)wr->wr_id,
-				wr->opcode, wr->num_sge, wr->send_flags);
-			debug_posts++;
-		}
-		if (wr->send_flags & IBV_SEND_INLINE) {
-			rc = EOPNOTSUPP;
-			goto out_err;
-		}
-		if (wr->num_sge > qp->num_sq_sge ||
-		    (wr->num_sge > 0 && !wr->sg_list)) {
+		if (inline_wr) {
+			rc = virtio_rdma_inline_payload_len(qp, wr,
+							    &inline_total);
+			if (rc)
+				goto out_err;
+		} else if (wr->num_sge > qp->num_sq_sge ||
+			   (wr->num_sge > 0 && !wr->sg_list)) {
 			rc = EINVAL;
 			goto out_err;
+		}
+		if (debug_enabled && debug_posts < 8) {
+			fprintf(stderr,
+				"virtio_rdma: post_send qpn=%u wr_id=0x%llx opcode=%u num_sge=%d flags=0x%x inline_len=%u\n",
+				ibqp->qp_num, (unsigned long long)wr->wr_id,
+				wr->opcode, wr->num_sge, wr->send_flags,
+				inline_total);
+			debug_posts++;
 		}
 
 		pthread_spin_unlock(&qp->slock);
@@ -1372,9 +1424,16 @@ static int	virtio_rdma_post_send (struct ibv_qp *ibqp, struct ibv_send_wr *wr,
 			sgl_len = virtio_rdma_fill_fast_rc_rdma(cmd, sgl, wr);
 		} else {
 			memset(cmd, 0, sizeof(*cmd));
-			sgl_len = sizeof(*sgl) * wr->num_sge;
+			if (inline_wr) {
+				/* Inline payload follows the fixed header
+				 * contiguously; there is no SGE array. */
+				cmd->num_sge = 0;
+				sgl_len = inline_total;
+			} else {
+				cmd->num_sge = wr->num_sge;
+				sgl_len = sizeof(*sgl) * wr->num_sge;
+			}
 
-			cmd->num_sge = wr->num_sge;
 			cmd->send_flags = wr->send_flags;
 			cmd->opcode = wr->opcode;
 			cmd->wr_id = wr->wr_id;
@@ -1423,8 +1482,24 @@ static int	virtio_rdma_post_send (struct ibv_qp *ibqp, struct ibv_send_wr *wr,
 				rc = EINVAL;
 				goto out_err;
 			}
-			if (sgl_len)
+			if (inline_wr) {
+				uint8_t *dst = (uint8_t *)buf_entry->buf +
+					       sizeof(*cmd);
+				int i;
+
+				for (i = 0; i < wr->num_sge; i++) {
+					uint32_t len = wr->sg_list[i].length;
+
+					if (len)
+						memcpy(dst,
+						       (void *)(uintptr_t)
+							       wr->sg_list[i].addr,
+						       len);
+					dst += len;
+				}
+			} else if (sgl_len) {
 				memcpy(sgl, wr->sg_list, sgl_len);
+			}
 		}
 
 		vring_add_one_defer(&qp->sq, buf_entry, sizeof(*cmd) + sgl_len);
@@ -1607,8 +1682,7 @@ static struct ibv_ah* virtio_rdma_create_ah(struct ibv_pd *pd,
 	if (ibv_query_port(pd->context, attr->port_num, &port_attr))
 		return NULL;
 
-	if (port_attr.link_layer == IBV_LINK_LAYER_UNSPECIFIED ||
-	    port_attr.link_layer == IBV_LINK_LAYER_INFINIBAND)
+	if (port_attr.link_layer == IBV_LINK_LAYER_UNSPECIFIED)
 		return NULL;
 
 	if (port_attr.link_layer == IBV_LINK_LAYER_ETHERNET &&
@@ -1630,17 +1704,21 @@ static struct ibv_ah* virtio_rdma_create_ah(struct ibv_pd *pd,
 				   attr->grh.flow_label;
 	memcpy(av->dgid, attr->grh.dgid.raw, 16);
 
-	if (port_attr.port_cap_flags & IBV_PORT_IP_BASED_GIDS) {
-		if (!ibv_resolve_eth_l2_from_gid(pd->context, attr,
-						 av->dmac, NULL))
-			return &ah->ibv_ah;
-	} else {
-		if (!set_mac_from_gid(&attr->grh.dgid, av->dmac))
-			return &ah->ibv_ah;
+	if (port_attr.link_layer == IBV_LINK_LAYER_ETHERNET) {
+		if (port_attr.port_cap_flags & IBV_PORT_IP_BASED_GIDS) {
+			if (!ibv_resolve_eth_l2_from_gid(pd->context, attr,
+							 av->dmac, NULL))
+				return &ah->ibv_ah;
+		} else {
+			if (!set_mac_from_gid(&attr->grh.dgid, av->dmac))
+				return &ah->ibv_ah;
+		}
+		free(ah);
+		return NULL;
 	}
 
-	free(ah);
-	return NULL;
+	/* IB/native fabric: the vRDMA backend routes by GRH, no DMAC needed. */
+	return &ah->ibv_ah;
 }
 
 static int virtio_rdma_destroy_ah(struct ibv_ah *ah)

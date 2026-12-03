@@ -1003,6 +1003,48 @@ vrdma_republish_local_gids(struct vrdma_dev *dev)
 	}
 }
 
+/*
+ * Validate a requested QP state transition against the state tracked in
+ * qp->attr.qp_state.  Keep the table permissive for the states the v15
+ * backend actually drives (RESET/INIT/RTR/RTS, plus ERR and the RC
+ * SQD/SQE states), but reject the illegal shortcuts -- notably INIT->RTS
+ * for RC/UC.
+ */
+static bool
+vrdma_qp_state_transition_ok(const struct vrdma_qp *qp, uint32_t new_state)
+{
+	uint32_t cur_state;
+
+	if (!qp || new_state > VRDMA_QPS_ERR)
+		return false;
+	cur_state = qp->attr.qp_state;
+	if (new_state == cur_state)
+		return true;
+	if (new_state == VRDMA_QPS_ERR || new_state == VRDMA_QPS_RESET)
+		return true;
+
+	switch (cur_state) {
+	case VRDMA_QPS_RESET:
+		return new_state == VRDMA_QPS_INIT;
+	case VRDMA_QPS_INIT:
+		if (qp->type == VRDMA_QPT_UD)
+			return new_state == VRDMA_QPS_RTS;
+		return new_state == VRDMA_QPS_RTR;
+	case VRDMA_QPS_RTR:
+		return new_state == VRDMA_QPS_RTS;
+	case VRDMA_QPS_RTS:
+		return new_state == VRDMA_QPS_SQD ||
+		       new_state == VRDMA_QPS_SQE;
+	case VRDMA_QPS_SQD:
+		return new_state == VRDMA_QPS_RTS ||
+		       new_state == VRDMA_QPS_SQE;
+	case VRDMA_QPS_SQE:
+		return new_state == VRDMA_QPS_RTS;
+	default:
+		return false;
+	}
+}
+
 static int
 vrdma_handle_modify_qp(struct vrdma_dev *dev, struct vrdma_ctrl_desc *cd)
 {
@@ -1084,6 +1126,13 @@ vrdma_handle_modify_qp(struct vrdma_dev *dev, struct vrdma_ctrl_desc *cd)
 		vrdma_fixup_shifted_grh_dgid(&new_attr.alt_ah_attr.grh);
 
 	new_state = new_attr.qp_state;
+	if ((cmd->attr_mask & VRDMA_QP_ATTR_STATE) &&
+	    !vrdma_qp_state_transition_ok(qp, new_state)) {
+		RTE_LOG(WARNING, VRDMA_CTRL,
+			"MODIFY_QP reject qpn=%u type=%u state %u->%u\n",
+			qp->qpn, qp->type, qp->attr.qp_state, new_state);
+		return VRDMA_CTRL_ERR;
+	}
 	if ((cmd->attr_mask & VRDMA_QP_ATTR_STATE) &&
 	    (new_state == VRDMA_QPS_RESET || new_state == VRDMA_QPS_INIT)) {
 		if (new_state == VRDMA_QPS_RESET)
@@ -1582,6 +1631,8 @@ vrdma_ctrl_vq_lazy_enable(struct vrdma_dev *dev)
 
 	if (!dev)
 		return false;
+	if (!dev->running || dev->shutting_down)
+		return false;
 
 	vq = &dev->vqs[VRDMA_CTRL_VQ_ID];
 	if (vrdma_dev_update_vring(dev, VRDMA_CTRL_VQ_ID) != 0)
@@ -1603,6 +1654,8 @@ int vrdma_ctrl_process(struct vrdma_dev *dev)
 	int processed = 0;
 
 	if (!dev)
+		return 0;
+	if (!dev->running || dev->shutting_down)
 		return 0;
 	gc_reason = vrdma_orphan_gc_reason(dev);
 	if (gc_reason) {

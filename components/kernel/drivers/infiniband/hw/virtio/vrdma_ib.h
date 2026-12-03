@@ -15,6 +15,9 @@
 
 #define VRDMA_COMM_TIMEOUT_MS 5000
 
+/* Maximum inline payload supported by the v15 post-send ABI. */
+#define VRDMA_MAX_INLINE 1024
+
 enum vrdma_type {
 	VIRTIO_RDMA_TYPE_USER,
 	VIRTIO_RDMA_TYPE_KERNEL

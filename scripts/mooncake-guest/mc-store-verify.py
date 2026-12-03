@@ -29,13 +29,15 @@ META = os.getenv("MC_METADATA_SERVER", "http://127.0.0.1:8081/metadata")
 MASTER = os.getenv("MC_MASTER", "127.0.0.1:50051")
 PROTO = os.getenv("PROTOCOL", "rdma")
 DEV = os.getenv("DEVICE_NAME", "vrdma0")
+SEGMENT_MB = int(os.getenv("SEGMENT_MB", "64"))
+LOCAL_MB = int(os.getenv("LOCAL_MB", "64"))
 
 store = MooncakeDistributedStore()
 ret = store.setup(
     "localhost",
     META,
-    256 * 1024 * 1024,    # global segment 256MB (small for test VMs)
-    64 * 1024 * 1024,     # local buffer 64MB
+    SEGMENT_MB * 1024 * 1024,
+    LOCAL_MB * 1024 * 1024,
     PROTO,
     DEV,
     MASTER,
